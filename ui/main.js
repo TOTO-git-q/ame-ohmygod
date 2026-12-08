@@ -334,7 +334,7 @@ function renderAll(app) {
   const ks = app.kernel;
   const hasArtifacts = (app.files || []).length > 0;
 
-  projTitle.textContent = ks ? ks.title : "AmeHarness";
+  projTitle.textContent = ks ? ks.title : "Ame OhMyGod";
   btnProjects.setAttribute("aria-expanded", app.showProjects ? "true" : "false");
   popProjects.hidden = !app.showProjects;
   drawerRules.hidden = !app.showRules;

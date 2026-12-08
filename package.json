@@ -1,8 +1,8 @@
 {
-  "name": "ameharness",
+  "name": "ame-ohmygod",
   "version": "3.0.0-omega",
   "private": true,
-  "description": "AME-Ω — Living Semantic Lattice, Radial KV-Cache Forking, Silicon Immune Membrane & Reality-First Stage Workbench",
+  "description": "Ame OhMyGod (AME-Ω) — Living Semantic Lattice, Radial KV-Cache Forking, Silicon Immune Membrane, One-Way Obsidian Glass & Full-Bleed Quantum Curtain Workbench",
   "main": "app/main.js",
   "scripts": {
     "serve": "node omega/runtime/daemon.ts --port 7420",
