@@ -9,7 +9,7 @@
 </head>
 <body class="ngo ngo-cursors">
   <div id="app" class="om-root">
-    <!-- Minimal Windose 20 Chrome Framing the One-Way Glass -->
+    <!-- Windose 20 Observation Chrome Framing the Obsidian Cathedral -->
     <header class="om-topbar" id="topbar">
       <div class="om-top-left">
         <button class="ngo-btn om-proj-btn" id="btn-projects" type="button" aria-expanded="false">
@@ -43,6 +43,11 @@
       <div class="om-top-right">
         <button class="ngo-btn danger" id="btn-stop" type="button" hidden>停</button>
         <button class="ngo-btn primary" id="btn-carry" type="button" hidden>继续</button>
+        <button class="ngo-btn om-kbd-btn" id="btn-palette" type="button" title="快捷指令 (Ctrl+K)">⌘K</button>
+        <button class="ngo-btn" id="btn-fleet" type="button" aria-expanded="false" title="硅基引擎与本地 CLI 状态">
+          <img src="/ui/ngo/img/settings.png" width="16" height="16" alt="" />
+          <span>引擎</span>
+        </button>
       </div>
     </header>
 
@@ -50,34 +55,43 @@
     <div class="om-popover ngo-window" id="pop-projects" hidden>
       <div class="ngo-titlebar">
         <img src="/ui/ngo/img/folder.png" width="16" height="16" alt="" />
-        <span class="ngo-title">项目</span>
+        <span class="ngo-title">项目空间</span>
       </div>
       <div class="ngo-window-body om-pop-body">
         <div class="om-new-proj">
           <input class="ngo-input" id="new-proj-title" type="text" placeholder="名称" />
           <div class="om-new-proj-row">
-            <input class="ngo-input" id="new-proj-path" type="text" placeholder="目录路径" />
+            <input class="ngo-input" id="new-proj-path" type="text" placeholder="本地文件夹路径（留空则自动建仓）" />
             <button class="ngo-btn" id="btn-pick-dir" type="button">选目录</button>
           </div>
-          <button class="ngo-btn primary" id="btn-create-proj" type="button">新建</button>
+          <button class="ngo-btn primary" id="btn-create-proj" type="button">新建空间</button>
         </div>
         <div class="om-proj-list" id="proj-list"></div>
       </div>
     </div>
 
+    <!-- Silicon Fleet & Local CLI Status Popover -->
+    <div class="om-fleet-pop ngo-window" id="pop-fleet" hidden>
+      <div class="ngo-titlebar">
+        <img src="/ui/ngo/img/settings.png" width="16" height="16" alt="" />
+        <span class="ngo-title">硅基引擎 · 本地实况</span>
+      </div>
+      <div class="ngo-window-body om-fleet-body" id="fleet-body"></div>
+    </div>
+
     <!-- Main Morphological Surface -->
     <main class="om-main" id="main-grid" data-layout="solo">
-      <!-- Left / Solo: One-Way Glass & Whisper Slot -->
+      <!-- Left / Solo: One-Way Glass, Pantheon Dock & Multimodal Spark Slot -->
       <section class="om-pane om-jine-pane" id="pane-jine"></section>
 
-      <!-- Reality-First Full-Bleed Stage + Quantum Curtain -->
+      <!-- Reality-First Full-Bleed Stage + Quantum Curtain + Reticle + Code + Diff -->
       <section class="om-pane om-stage-pane" id="pane-stage" hidden></section>
 
-      <!-- Obsidian Living Silicon Habitat (`深渊`) -->
+      <!-- Obsidian Living Silicon Abyss (`深渊`) -->
       <section class="om-pane om-space-pane" id="pane-space" hidden></section>
     </main>
 
-    <!-- Distilled Crystal & Immune Membrane 2-Tab Sticky Drawer (no X button; toggled by top bar '印记') -->
+    <!-- Distilled Crystal & Immune Membrane 2-Tab Sticky Drawer (toggled by top bar '印记') -->
     <aside class="om-rules-drawer ngo-window" id="drawer-rules" hidden>
       <div class="ngo-titlebar">
         <img src="/ui/ngo/img/bookmark.png" width="16" height="16" alt="" />
@@ -89,6 +103,18 @@
       </div>
       <div class="ngo-window-body om-rules-body" id="rules-body"></div>
     </aside>
+
+    <!-- Command & Quick-Jump Palette (Ctrl+K) -->
+    <div class="om-scrim" id="modal-palette" hidden>
+      <div class="om-palette" role="dialog" aria-label="快捷指令">
+        <div class="om-palette-head">
+          <span class="om-palette-glyph">⌘</span>
+          <input class="om-palette-input" id="palette-input" type="text" placeholder="跳文件、切视图、唤硅基、开目录…" autocomplete="off" />
+          <kbd class="om-kbd">ESC</kbd>
+        </div>
+        <div class="om-palette-list" id="palette-list"></div>
+      </div>
+    </div>
 
     <!-- Confirm Permanent Delete Modal -->
     <div class="om-scrim" id="modal-delete" hidden>
@@ -107,6 +133,9 @@
         </div>
       </div>
     </div>
+
+    <!-- Lightweight Toast Feedback -->
+    <div class="om-toast-stack" id="toast-stack" aria-live="polite"></div>
   </div>
 
   <script type="module" src="/ui/main.js"></script>

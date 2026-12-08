@@ -1,18 +1,15 @@
 /**
  * The Obsidian Living Silicon Habitat (`ui/space.js` — `深渊`).
  *
- * ZERO engineer telemetry vomit (`纪元`, `前缀命中`, `整理纪元`).
- * ZERO raw Git hashes (`e7f513`).
- * ZERO clipped or overlapping pastel text boxes.
- *
- * Renders the living non-linear Semantic Lattice behind one-way obsidian glass:
+ * Interactive Zoom/Pan Semantic Lattice & Immune Membrane Map:
+ *   - Mouse-wheel zoom + drag-to-pan + 1-click Reset View
  *   - Pulsing faceted crystalline core (HEAD reality)
- *   - Luminous geometric jewels for distilled crystal strata (diamonds / hexagons / crimson shards)
+ *   - Luminous geometric jewels for distilled crystal strata
  *   - Pulsing neon-magenta superposition orbs for active multi-world hunts
  *   - Translucent glowing cyan Semipermeable Immune Membrane visibly holding raw
  *     human sparks OUTSIDE the silicon brain (with emerald absorption beams,
- *     crimson counter-proof deflections, and ash-faded noise)
- *   - Bottom clean World Strip (`初始`, `方案 A`, `方案 B`, `融合`) — 1-click time travel!
+ *     crimson counter-proof deflections + 1-click `看反证现场`, and ash-faded noise)
+ *   - Bottom clean World Strip with 1-click preview / Diff / branch time-travel!
  */
 
 import { el } from "./rx.js";
@@ -31,7 +28,6 @@ function svgEl(tag, attrs = {}, children = []) {
   return n;
 }
 
-/** Measure visual display width (CJK = 12px, ASCII = 7px) so NO pill ever clips or overflows! */
 function measureLabelWidth(text, fontSize = 11) {
   let w = 0;
   for (const ch of String(text || "")) {
@@ -61,6 +57,9 @@ function hexPoints(x, y, r) {
 
 export function mountSpace(container, store, actions) {
   let selected = null; // { kind: 'cell'|'hole'|'world'|'spark', id }
+  let zoom = 1;
+  let panX = 0;
+  let panY = 0;
 
   const canvasWrap = el("div", { class: "om-space-canvas-wrap" });
   const svg = svgEl("svg", {
@@ -69,7 +68,71 @@ export function mountSpace(container, store, actions) {
     preserveAspectRatio: "xMidYMid meet",
   });
   const cardSlot = el("div");
+
+  const zoomControls = el("div", { class: "om-space-zoom" }, [
+    el("button", {
+      class: "om-zoom-btn",
+      type: "button",
+      title: "放大",
+      text: "+",
+      onClick: () => { zoom = Math.min(2.4, zoom * 1.18); applyViewBox(); },
+    }),
+    el("button", {
+      class: "om-zoom-btn",
+      type: "button",
+      title: "缩小",
+      text: "−",
+      onClick: () => { zoom = Math.max(0.65, zoom / 1.18); applyViewBox(); },
+    }),
+    el("button", {
+      class: "om-zoom-btn",
+      type: "button",
+      title: "重置视角",
+      text: "◎",
+      onClick: () => { zoom = 1; panX = 0; panY = 0; applyViewBox(); },
+    }),
+  ]);
+
+  function applyViewBox() {
+    const w = 1000 / zoom;
+    const h = 560 / zoom;
+    const x = (1000 - w) / 2 - panX;
+    const y = (560 - h) / 2 - panY;
+    svg.setAttribute("viewBox", `${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`);
+  }
+
+  // Smooth wheel zoom & drag pan on the Living Abyss
+  svg.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const factor = ev.deltaY < 0 ? 1.1 : 0.91;
+    zoom = Math.max(0.65, Math.min(2.4, zoom * factor));
+    applyViewBox();
+  }, { passive: false });
+
+  let panning = false;
+  let lastPt = null;
+  svg.addEventListener("pointerdown", (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest("[data-node]")) return;
+    panning = true;
+    lastPt = { x: ev.clientX, y: ev.clientY };
+    svg.setPointerCapture(ev.pointerId);
+  });
+  svg.addEventListener("pointermove", (ev) => {
+    if (!panning || !lastPt) return;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const scale = (1000 / zoom) / rect.width;
+    panX += (ev.clientX - lastPt.x) * scale;
+    panY += (ev.clientY - lastPt.y) * scale;
+    lastPt = { x: ev.clientX, y: ev.clientY };
+    applyViewBox();
+  });
+  const stopPan = () => { panning = false; lastPt = null; };
+  svg.addEventListener("pointerup", stopPan);
+  svg.addEventListener("pointercancel", stopPan);
+
   canvasWrap.appendChild(svg);
+  canvasWrap.appendChild(zoomControls);
   canvasWrap.appendChild(cardSlot);
 
   const scrubber = el("div", { class: "om-scrubber" });
@@ -94,7 +157,6 @@ export function mountSpace(container, store, actions) {
     const cx = 485;
     const cy = 280;
 
-    // SVG Glow & Radial Gradients
     const defs = svgEl("defs", {}, [
       svgEl("radialGradient", { id: "abyss-bg", cx: "48%", cy: "50%", r: "65%" }, [
         svgEl("stop", { offset: "0%", "stop-color": "#1a113b" }),
@@ -116,15 +178,13 @@ export function mountSpace(container, store, actions) {
     ]);
     svg.appendChild(defs);
 
-    // Deep obsidian background + crisp architectural grid
-    svg.appendChild(svgEl("rect", { x: 0, y: 0, width: 1000, height: 560, fill: "url(#abyss-bg)" }));
-    svg.appendChild(svgEl("rect", { x: 0, y: 0, width: 1000, height: 560, fill: "url(#abyss-grid)" }));
+    svg.appendChild(svgEl("rect", { x: -400, y: -300, width: 1800, height: 1160, fill: "url(#abyss-bg)" }));
+    svg.appendChild(svgEl("rect", { x: -400, y: -300, width: 1800, height: 1160, fill: "url(#abyss-grid)" }));
 
-    // Concentric Strata Rings + Outer Semipermeable Immune Membrane Force-Field
     const rings = [
       { r: 88, stroke: "#90f4e4", op: "0.26", width: "1.2", dash: "2 5" },
       { r: 158, stroke: "#8f6aff", op: "0.30", width: "1.2", dash: "4 6" },
-      { r: 224, stroke: "#5bb4e2", op: "0.62", width: "2", dash: "10 5" }, // Semipermeable Immune Membrane
+      { r: 224, stroke: "#5bb4e2", op: "0.62", width: "2", dash: "10 5" },
     ];
     for (const rg of rings) {
       svg.appendChild(
@@ -141,7 +201,6 @@ export function mountSpace(container, store, actions) {
       );
     }
 
-    // Subtle membrane barrier label placed cleanly at top of membrane arc (zero collision)
     svg.appendChild(
       svgEl("text", {
         x: cx,
@@ -155,7 +214,6 @@ export function mountSpace(container, store, actions) {
       }, ["免疫膜"])
     );
 
-    // Deterministic collision-free angular placement for cells, holes, and outer membrane sparks
     const posMap = new Map();
     posMap.set("CORE", { x: cx, y: cy });
 
@@ -163,7 +221,6 @@ export function mountSpace(container, store, actions) {
     const outerCells = liveCells.filter((c) => c.kind !== "axiom");
 
     innerCells.forEach((c, i) => {
-      // Spread cleanly on left/bottom-left/right-lower arcs away from top membrane label
       const ang = (i / Math.max(1, innerCells.length)) * Math.PI * 2 + Math.PI * 0.25;
       posMap.set(c.id, { x: cx + Math.cos(ang) * 88, y: cy + Math.sin(ang) * 88, ang });
     });
@@ -179,9 +236,7 @@ export function mountSpace(container, store, actions) {
       posMap.set(h.id, { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, ang });
     });
 
-    // Place outer Membrane Sparks STRICTLY OUTSIDE the r=224 immune barrier (at x-stretched ellipse rX=320, rY=240)
     sparks.forEach((sp, i) => {
-      // Left & right outer quarantine orbits so they NEVER hit top/bottom viewport edges
       const side = i % 2 === 0 ? -1 : 1;
       const rank = Math.floor(i / 2);
       const totalOnSide = Math.ceil(sparks.length / 2);
@@ -194,7 +249,6 @@ export function mountSpace(container, store, actions) {
       posMap.set(sp.id, { x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry, ang, side });
     });
 
-    // Core glow + causal filaments
     svg.appendChild(svgEl("circle", { cx, cy, r: 78, fill: "url(#core-glow)" }));
 
     for (const c of innerCells) {
@@ -210,7 +264,6 @@ export function mountSpace(container, store, actions) {
       }
     }
 
-    // Explicit causal edges
     for (const e of Object.values(ks.edges || {})) {
       const a = posMap.get(e.from);
       const b = posMap.get(e.to);
@@ -228,7 +281,6 @@ export function mountSpace(container, store, actions) {
       );
     }
 
-    // Membrane interaction vectors (absorb beam / challenge deflection / raw hover)
     for (const sp of sparks) {
       const p = posMap.get(sp.id);
       if (!p) continue;
@@ -247,7 +299,6 @@ export function mountSpace(container, store, actions) {
           })
         );
       } else if (sp.status === "challenged") {
-        // Deflection arc stopping at the r=224 membrane wall!
         const ang = Math.atan2(p.y - cy, p.x - cx);
         const mx = cx + Math.cos(ang) * 224;
         const my = cy + Math.sin(ang) * 224;
@@ -266,9 +317,8 @@ export function mountSpace(container, store, actions) {
       }
     }
 
-    // Center Crystal Core (current reality — zero raw git hash!)
     const coreLabel = compactTag(ks.title || "现实", 6);
-    const coreG = svgEl("g", { style: "cursor:pointer" }, [
+    const coreG = svgEl("g", { "data-node": "core", style: "cursor:pointer" }, [
       svgEl("polygon", {
         points: diamondPoints(cx, cy, 34),
         fill: "#0f1e2e",
@@ -297,7 +347,6 @@ export function mountSpace(container, store, actions) {
     });
     svg.appendChild(coreG);
 
-    // Helper: crisp auto-sized dark-glass tag pill that NEVER clips text
     function appendPillTag(parent, x, y, text, borderColor, textColor = "#eef2ff", align = "middle") {
       const w = measureLabelWidth(text, 11);
       const rx = align === "start" ? x : align === "end" ? x - w : x - w / 2;
@@ -323,7 +372,6 @@ export function mountSpace(container, store, actions) {
       );
     }
 
-    // Draw Distilled Semantic Crystal Jewels
     for (const c of liveCells) {
       const p = posMap.get(c.id);
       if (!p) continue;
@@ -352,7 +400,7 @@ export function mountSpace(container, store, actions) {
             "stroke-width": isSel ? "2.6" : "2",
           });
 
-      const g = svgEl("g", { style: "cursor:pointer" }, [
+      const g = svgEl("g", { "data-node": c.id, style: "cursor:pointer" }, [
         shape,
         svgEl("circle", { cx: p.x, cy: p.y, r: 3.5, fill: color }),
       ]);
@@ -367,7 +415,6 @@ export function mountSpace(container, store, actions) {
       svg.appendChild(g);
     }
 
-    // Draw Active / Superposed Holes (Pulsing Magenta Beacons + Orbiting Candidate Dots)
     for (const h of holes) {
       const p = posMap.get(h.id);
       if (!p) continue;
@@ -413,7 +460,6 @@ export function mountSpace(container, store, actions) {
         }, [isClosed ? "✓" : isRace ? String(h.candidates.length) : "●"])
       );
 
-      // Orbiting satellite dots for competing worlds (A, B...)
       if (isRace) {
         h.candidates.forEach((cand, idx) => {
           const sa = -Math.PI * 0.4 + idx * 1.1;
@@ -432,7 +478,7 @@ export function mountSpace(container, store, actions) {
         });
       }
 
-      const g = svgEl("g", { style: "cursor:pointer" }, kids);
+      const g = svgEl("g", { "data-node": h.id, style: "cursor:pointer" }, kids);
       appendPillTag(g, p.x, p.y + 34, compactTag(h.title, 6), isSel ? "#ffffff" : stroke, "#ffd9ee");
       g.addEventListener("click", () => {
         selected = { kind: "hole", id: h.id };
@@ -441,7 +487,6 @@ export function mountSpace(container, store, actions) {
       svg.appendChild(g);
     }
 
-    // Draw Quarantined Outer Membrane Sparks (strictly outside r=224 barrier)
     for (const sp of sparks) {
       const p = posMap.get(sp.id);
       if (!p) continue;
@@ -458,7 +503,7 @@ export function mountSpace(container, store, actions) {
       const w = measureLabelWidth(tag, 11) + 14;
       const gx = p.side < 0 ? Math.max(16, p.x - w / 2) : Math.min(984 - w, p.x - w / 2);
 
-      const g = svgEl("g", { style: "cursor:pointer", opacity }, [
+      const g = svgEl("g", { "data-node": sp.id, style: "cursor:pointer", opacity }, [
         svgEl("rect", {
           x: gx,
           y: p.y - 13,
@@ -485,7 +530,9 @@ export function mountSpace(container, store, actions) {
       svg.appendChild(g);
     }
 
-    // Clean Dark-Glass Inspector Card (only when a node is clicked)
+    applyViewBox();
+
+    // Node Inspector Card
     cardSlot.innerHTML = "";
     if (selected) {
       let title = "";
@@ -510,6 +557,16 @@ export function mountSpace(container, store, actions) {
         title = `免疫膜 · ${sMap[sp.status] || sp.status}`;
         bodyKids = [el("p", { class: "om-selectable", text: sp.text })];
         if (sp.note) bodyKids.push(el("p", { class: "om-muted-note", text: sp.note }));
+        if (sp.counterWorldId && ks.worlds && ks.worlds[sp.counterWorldId]) {
+          bodyKids.push(
+            el("button", {
+              class: "ngo-btn primary",
+              type: "button",
+              text: "看反证现场",
+              onClick: () => actions.previewWorldAndStage(sp.counterWorldId, "preview"),
+            })
+          );
+        }
       } else if (selected.kind === "hole" && ks.holes[selected.id]) {
         const h = ks.holes[selected.id];
         title = compactTag(h.title, 14);
@@ -517,14 +574,15 @@ export function mountSpace(container, store, actions) {
         if (h.candidates && h.candidates.length > 0) {
           const letters = ["A", "B", "C", "D"];
           h.candidates.forEach((cand, idx) => {
+            const spName = speciesLabel.get(cand.speciesId) || "";
             bodyKids.push(
               el("div", { class: "om-card-row" }, [
-                el("span", { text: `方案 ${letters[idx] || idx + 1}` }),
+                el("span", { text: `方案 ${letters[idx] || idx + 1}${spName ? ` · ${spName}` : ""}` }),
                 el("button", {
                   class: "ngo-btn",
                   type: "button",
                   text: "看现场",
-                  onClick: () => actions.previewWorldAndStage(cand.worldId),
+                  onClick: () => actions.previewWorldAndStage(cand.worldId, "preview"),
                 }),
                 el("button", {
                   class: "ngo-btn primary",
@@ -540,18 +598,27 @@ export function mountSpace(container, store, actions) {
         const w = ks.worlds[selected.id];
         title = w.label || "现实快照";
         bodyKids = [
+          w.changedPaths && w.changedPaths.length
+            ? el("p", { class: "om-muted-note", text: `改动：${w.changedPaths.slice(0, 4).join("、")}` })
+            : null,
           el("div", { class: "om-card-row" }, [
             el("button", {
               class: "ngo-btn",
               type: "button",
               text: "看现场",
-              onClick: () => actions.previewWorldAndStage(w.id),
+              onClick: () => actions.previewWorldAndStage(w.id, "preview"),
+            }),
+            el("button", {
+              class: "ngo-btn",
+              type: "button",
+              text: "看改动",
+              onClick: () => actions.previewWorldAndStage(w.id, "diff"),
             }),
             w.id !== ks.headWorldId
               ? el("button", {
                   class: "ngo-btn primary",
                   type: "button",
-                  text: "从此分叉",
+                  text: "回退到此版",
                   onClick: () => actions.branchWorld(w.id),
                 })
               : null,
@@ -578,7 +645,7 @@ export function mountSpace(container, store, actions) {
       }
     }
 
-    // Bottom World Time-Travel Strip (ZERO raw git hashes!)
+    // Bottom World Time-Travel Strip (zero raw git hashes!)
     scrubber.innerHTML = "";
     worlds.forEach((w, i) => {
       const isHead = w.id === ks.headWorldId;

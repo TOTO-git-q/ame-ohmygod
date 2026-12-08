@@ -103,6 +103,8 @@ export function loadSpeciesRegistry(repoRoot: string, hubDir?: string): SpeciesR
       effort: raw.effort ? String(raw.effort) : undefined,
       access: raw.access === "read" ? "read" : "write",
       label: String(raw.label ?? raw.id),
+      hint: typeof raw.hint === "string" ? raw.hint : undefined,
+      quotaGuard: raw.quotaGuard === true,
       canFork: harness.canFork,
       liveInput: harness.liveInput,
       supportsMcp: harness.supportsMcp,
@@ -120,6 +122,45 @@ export function expandEnvPath(raw: string): string {
     out = path.join(process.env.USERPROFILE || process.env.HOME || "", out.slice(1));
   }
   return out;
+}
+
+function existsOnPath(binName: string): string | null {
+  const pathEnv = process.env.PATH || process.env.Path || "";
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+  for (const d of dirs) {
+    for (const ext of exts) {
+      const full = path.join(d, binName.endsWith(ext) ? binName : binName + ext);
+      if (fs.existsSync(full)) return full;
+    }
+  }
+  return null;
+}
+
+export function checkHarnessAvailability(
+  harness: HarnessConfig,
+  vars: { python: string; root: string }
+): { available: boolean; resolved: string } {
+  for (const cand of harness.exe ?? []) {
+    const expanded = cand.map((tok) =>
+      expandEnvPath(tok.replace(/\{python\}/g, vars.python).replace(/\{root\}/g, vars.root))
+    );
+    const bin = expanded[0];
+    if (!bin) continue;
+    // Handle `node <script>` style launchers by checking the script target too
+    if ((bin === "node" || bin === "node.exe" || bin === vars.python) && expanded[1]) {
+      const target = expanded[1];
+      if (fs.existsSync(target)) return { available: true, resolved: expanded.join(" ") };
+      continue;
+    }
+    if (path.isAbsolute(bin)) {
+      if (fs.existsSync(bin)) return { available: true, resolved: bin };
+    } else {
+      const found = existsOnPath(bin);
+      if (found) return { available: true, resolved: found };
+    }
+  }
+  return { available: false, resolved: "" };
 }
 
 export function resolveExe(harness: HarnessConfig, vars: { python: string; root: string }): string[] {

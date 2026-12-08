@@ -328,3 +328,78 @@ test("Silicon Immune Membrane quarantines human chatter, keeps S0+S1 bit-identic
     try { fs.rmSync(wsDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 60 }); } catch {}
   }
 });
+
+test("Human Builder Cockpit APIs: preferredSpecies multi-mind routing, /media upload, /sync-workspace, /worlds/:wid/text, and /api/species availability", async () => {
+  const hub = makeTmp("ame-cockpit-hub-");
+  const wsDir = makeTmp("ame-cockpit-ws-");
+  fs.writeFileSync(path.join(wsDir, "index.html"), "<h1>v1</h1>\n", "utf8");
+  const daemon = await startOmegaDaemon({ hubDir: hub, port: 0 });
+  try {
+    // 1. /api/species exposes live availability + harnesses + hubDir
+    const spRes = (await (await fetch(`${daemon.url}/api/species`)).json()) as any;
+    assert.ok(Array.isArray(spRes.species) && spRes.species.length > 0);
+    assert.ok(typeof spRes.species[0].available === "boolean");
+    assert.ok(Array.isArray(spRes.harnesses) && spRes.harnesses.length > 0);
+    assert.ok(typeof spRes.hubDir === "string" && spRes.hubDir.length > 0);
+
+    const p = daemon.createProject({ title: "驾驶舱测试", workspacePath: wsDir });
+    const pid = p.projectId;
+
+    // 2. Selecting 2+ preferredSpecies automatically opens a superposition duel with superposeCount=2
+    const sayRes = (await (
+      await fetch(`${daemon.url}/api/projects/${pid}/say`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: "两路对决设计首页",
+          preferredSpecies: ["agy-neon", "codex-sol"],
+          autoRun: false,
+        }),
+      })
+    ).json()) as any;
+    assert.equal(sayRes.ok, true);
+    const hole = Object.values(sayRes.state.holes)[0] as any;
+    assert.equal(hole.superposeCount, 2);
+    assert.deepEqual(hole.preferredSpecies, ["agy-neon", "codex-sol"]);
+
+    // 3. /media uploads PNG and serves it immediately over HTTP
+    const tinyPngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const mediaRes = (await (
+      await fetch(`${daemon.url}/api/projects/${pid}/media`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ base64: tinyPngB64, mime: "image/png", name: "crop.png" }),
+      })
+    ).json()) as any;
+    assert.equal(mediaRes.ok, true);
+    assert.ok(fs.existsSync(mediaRes.absPath), "Uploaded PNG must exist on disk for CLI --add-dir / -i");
+    const served = await fetch(`${daemon.url}${mediaRes.url}`);
+    assert.equal(served.status, 200);
+    assert.equal(served.headers.get("content-type"), "image/png");
+
+    // 4. /sync-workspace captures local disk edits into Shadow-Git `human_edit` world + /worlds/:wid/text reads it
+    fs.writeFileSync(path.join(wsDir, "index.html"), "<h1>v2-human-edit</h1>\n", "utf8");
+    const syncRes = (await (
+      await fetch(`${daemon.url}/api/projects/${pid}/sync-workspace`, { method: "POST" })
+    ).json()) as any;
+    assert.equal(syncRes.ok, true);
+    assert.equal(syncRes.changed, true);
+    assert.equal(syncRes.world.cause, "human_edit");
+
+    const txtRes = (await (
+      await fetch(`${daemon.url}/api/projects/${pid}/worlds/${syncRes.world.id}/text?path=index.html`)
+    ).json()) as any;
+    assert.equal(txtRes.ok, true);
+    assert.match(txtRes.text, /v2-human-edit/);
+
+    // Second sync with no disk changes reports changed=false
+    const syncAgain = (await (
+      await fetch(`${daemon.url}/api/projects/${pid}/sync-workspace`, { method: "POST" })
+    ).json()) as any;
+    assert.equal(syncAgain.changed, false);
+  } finally {
+    await daemon.close();
+    try { fs.rmSync(hub, { recursive: true, force: true, maxRetries: 8, retryDelay: 60 }); } catch {}
+    try { fs.rmSync(wsDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 60 }); } catch {}
+  }
+});

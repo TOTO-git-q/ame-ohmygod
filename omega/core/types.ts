@@ -275,6 +275,8 @@ export interface SpeciesProfile {
   effort?: string;
   access: "read" | "write";
   label: string;
+  hint?: string;
+  quotaGuard?: boolean;
   canFork: boolean;
   liveInput: boolean;
   supportsMcp: boolean;
@@ -342,7 +344,7 @@ export type DomainEvent =
   | { kind: "CELL_RETIRED"; targetId: CellId; actor: string; ts: string }
   | { kind: "EDGE_LINKED"; edge: Omit<LatticeEdge, "id" | "createdAt">; ts: string }
   | { kind: "HOLE_OPENED"; hole: Hole; ts: string }
-  | { kind: "HOLE_UPDATED"; holeId: HoleId; patch: Partial<Pick<Hole, "title" | "intent" | "probes" | "anchors" | "focusCells" | "superposeCount" | "state" | "energy" | "humanOptions" | "humanRecommendation">>; ts: string }
+  | { kind: "HOLE_UPDATED"; holeId: HoleId; patch: Partial<Pick<Hole, "title" | "intent" | "probes" | "anchors" | "focusCells" | "superposeCount" | "preferredSpecies" | "state" | "energy" | "humanOptions" | "humanRecommendation">>; ts: string }
   | { kind: "HOLE_CLOSED"; holeId: HoleId; worldId: WorldId; reason: string; ts: string }
   | { kind: "HOLE_DROPPED"; holeId: HoleId; actor: string; reason: string; ts: string }
   | { kind: "IMPULSE_STARTED"; impulse: Impulse; ts: string }
@@ -365,7 +367,7 @@ export type DomainEvent =
 export type Command =
   | { type: "INIT_PROJECT"; projectId: string; title: string; workspacePath: string; workspaceKind: "git" | "plain"; mainBranch?: string | null; rootWorld: WorldNode; skeletonText: string; ts: string }
   | { type: "UPDATE_SKELETON"; skeletonText: string; ts: string }
-  | { type: "HUMAN_SAY"; text: string; anchors?: SpatialAnchor[]; holeId?: HoleId; superposeCount?: number; probes?: ProbeSpec[]; ts: string }
+  | { type: "HUMAN_SAY"; text: string; anchors?: SpatialAnchor[]; holeId?: HoleId; superposeCount?: number; preferredSpecies?: string[]; probes?: ProbeSpec[]; ts: string }
   | { type: "HUMAN_PIN"; statement: string; anchor?: SpatialAnchor; probes?: ProbeSpec[]; ts: string }
   | { type: "HUMAN_RETIRE_CELL"; cellId: CellId; ts: string }
   | { type: "HUMAN_STOP_ALL"; reason?: string; ts: string }

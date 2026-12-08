@@ -141,6 +141,16 @@ ipcMain.handle('hb:pickDir', async (_ev, opts) => {
   return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
 });
 
+ipcMain.handle('hb:openPath', async (_ev, targetPath) => {
+  if (!targetPath || typeof targetPath !== 'string') return false;
+  try {
+    const err = await shell.openPath(targetPath);
+    return !err;
+  } catch {
+    return false;
+  }
+});
+
 ipcMain.handle('hb:capture', async (_ev, rect) => {
   if (!mainWin || mainWin.isDestroyed()) return null;
   const r = {
@@ -478,12 +488,13 @@ async function boot() {
     const snap = async (filename) => {
       if (!args.shotSuite) return;
       fs.mkdirSync(args.shotSuite, { recursive: true });
-      // Flush hidden offscreen compositor so capturePage never reads a 1-frame-stale GPU surface
+      // Flush hidden offscreen compositor (warm capture + rAF + real capture) so PNG is never 1 frame stale
       await mainWin.webContents.executeJavaScript(
         'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 80))))',
         true
       );
       try { mainWin.webContents.invalidate(); } catch {}
+      await mainWin.webContents.capturePage();
       await new Promise((r) => setTimeout(r, 120));
       const img = await mainWin.webContents.capturePage();
       const outPath = path.join(args.shotSuite, filename);
@@ -491,12 +502,12 @@ async function boot() {
       report.shots.push(outPath);
     };
 
-    // 1. Clean Solo JINE Start (0 artifacts)
+    // 1. Clean Solo Obsidian Glass + Silicon Pantheon Dock (0 artifacts)
     await mainWin.loadURL(`${baseUrl}/?project=${encodeURIComponent(seeded.soloPid)}`);
     await waitReady();
     await new Promise((r) => setTimeout(r, 350));
-    await checkLayout('solo');
-    await snap('01_solo_jine.png');
+    await checkLayout('solo_pantheon');
+    await snap('01_solo_pantheon.png');
 
     // 2. Reality-First Stage + Quantum Curtain A/B Superposition Race (1440x900)
     await mainWin.loadURL(`${baseUrl}/?project=${encodeURIComponent(seeded.racePid)}`);
@@ -505,24 +516,43 @@ async function boot() {
     await checkLayout('quantum_curtain_1440');
     await snap('02_quantum_curtain_race.png');
 
-    // 3. Rules & Decisions 2-Tab NGO Sticky Drawer
-    await mainWin.webContents.executeJavaScript(`window.__OMEGA_TEST.setView({ showRules: true })`, true);
-    await new Promise((r) => setTimeout(r, 250));
-    await checkLayout('rules_drawer');
-    await snap('03_rules_drawer.png');
+    // 3. Unified Diff Inspector + Silicon Fleet Local CLI Diagnostics Popover
+    await mainWin.webContents.executeJavaScript(`
+      window.__OMEGA_TEST.stageView.setMode('diff');
+      window.__OMEGA_TEST.setView({ showFleet: true, showRules: false });
+    `, true);
+    await new Promise((r) => setTimeout(r, 400));
+    await checkLayout('diff_and_fleet');
+    await snap('03_diff_and_fleet.png');
 
-    // 4. Interactive Semantic Lattice Star-Map (`空间`) + World Time-Travel Scrubber
-    await mainWin.webContents.executeJavaScript(`window.__OMEGA_TEST.setView({ showRules: false, showSpace: true, showStage: false, showChat: true })`, true);
+    // 4. Optical Reticle + Command Palette (Ctrl+K)
+    await mainWin.webContents.executeJavaScript(`
+      window.__OMEGA_TEST.setView({ showFleet: false });
+      window.__OMEGA_TEST.stageView.toggleReticle(true);
+      window.__OMEGA_TEST.openPalette();
+    `, true);
+    await new Promise((r) => setTimeout(r, 300));
+    await checkLayout('reticle_and_palette');
+    await snap('04_reticle_and_palette.png');
+
+    // 5. Interactive Zoom/Pan Living Abyss (`深渊`) + World Time-Travel Strip
+    await mainWin.webContents.executeJavaScript(`
+      window.__OMEGA_TEST.closePalette();
+      window.__OMEGA_TEST.stageView.closeOverlays();
+      window.__OMEGA_TEST.setView({ showRules: false, showFleet: false, showSpace: true, showStage: false, showChat: true });
+    `, true);
     await new Promise((r) => setTimeout(r, 350));
     await checkLayout('spatial_lattice');
-    await snap('04_spatial_lattice.png');
+    await snap('05_spatial_lattice.png');
 
-    // 5. Compact 1366x768 Stress Check on Split Quantum Curtain Stage
+    // 6. Compact 1366x768 Stress Check on Split Quantum Curtain Stage (with 2-mind duel armed)
     mainWin.setContentSize(1366, 768);
-    await mainWin.webContents.executeJavaScript(`window.__OMEGA_TEST.setView({ showSpace: false, showStage: true, showChat: true })`, true);
+    await mainWin.webContents.executeJavaScript(`
+      window.__OMEGA_TEST.setView({ showSpace: false, showStage: true, showChat: true, selectedSpecies: ['agy-neon', 'codex-sol'], duelMode: true });
+    `, true);
     await new Promise((r) => setTimeout(r, 500));
     await checkLayout('compact_1366x768');
-    await snap('05_compact_1366x768.png');
+    await snap('06_compact_1366x768.png');
 
     report.consoleErrors = consoleErrors;
     if (consoleErrors.length > 0) {

@@ -38,7 +38,7 @@ import { shouldCompactEpoch } from "../lattice/compactor.ts";
 import { projectManifold } from "../lattice/projector.ts";
 import type { WorldStore } from "../reality/worldstore.ts";
 import { ensureEpochAnchor, launchLeafImpulse } from "./anchors.ts";
-import { loadSpeciesRegistry, type HarnessConfig, type NormalizedStreamEvent } from "./drivers.ts";
+import { checkHarnessAvailability, loadSpeciesRegistry, type HarnessConfig, type NormalizedStreamEvent } from "./drivers.ts";
 import { LEAF_MCP_TOOLS, type McpGateway } from "./mcp.ts";
 import { stopDetachedRun } from "./shim.ts";
 
@@ -135,8 +135,18 @@ export class ResonanceEngine {
       }
     }
 
+    // Filter to physically installed harnesses (falling back to all if running with mock registries)
+    const exeVars = { python: process.env.AME_PYTHON || "python", root: this.host.repoRoot };
+    const installed = reg.species.filter((sp) => {
+      const h = reg.harnesses[sp.harness];
+      return h ? checkHarnessAvailability(h, exeVars).available : false;
+    });
+    const basePool = installed.length > 0 ? installed : reg.species;
+    const writePool = basePool.filter((sp) => sp.access === "write");
+    const pool = writePool.length > 0 ? writePool : basePool;
+
     // Order strictly by fewest attempts on this hole so every fresh eye gets a fair turn
-    const ordered = [...reg.species].sort((a, b) => (attempts.get(a.id) ?? 0) - (attempts.get(b.id) ?? 0));
+    const ordered = [...pool].sort((a, b) => (attempts.get(a.id) ?? 0) - (attempts.get(b.id) ?? 0));
     if (count <= 1) return [ordered[0]];
 
     // Maximize vendor diversity across parallel superposition branches

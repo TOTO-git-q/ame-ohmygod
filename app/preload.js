@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('hbShell', {
   capture: (rect) => ipcRenderer.invoke('hb:capture', rect),
   /** Native OS folder picker: {title?, defaultPath?} -> absolute path string | null */
   pickDirectory: (opts) => ipcRenderer.invoke('hb:pickDir', opts || {}),
+  /** Open a local directory or file in the native OS file manager */
+  openPath: (targetPath) => ipcRenderer.invoke('hb:openPath', targetPath),
   /** Ask for an OS notification: {kind, who, text}. The shell shows it only while the window is not in front. */
   notify: (note) => ipcRenderer.send('hb:notify', note || {}),
   platform: process.platform,

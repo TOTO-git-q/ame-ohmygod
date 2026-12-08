@@ -550,6 +550,13 @@ export function decide(state: KernelState, cmd: Command): DecideResult {
         ts: cmd.ts,
       });
 
+      const preferredSpecies = cmd.preferredSpecies?.filter(Boolean);
+      const effectiveSuperpose = Math.max(
+        1,
+        cmd.superposeCount ?? 1,
+        preferredSpecies && preferredSpecies.length >= 2 ? preferredSpecies.length : 1
+      );
+
       if (cmd.holeId && state.holes[cmd.holeId] && state.holes[cmd.holeId].state !== "closed") {
         const existing = state.holes[cmd.holeId];
         events.push({
@@ -559,7 +566,8 @@ export function decide(state: KernelState, cmd: Command): DecideResult {
             intent: `${existing.intent}\n\n[补充]: ${cmd.text}`,
             anchors: cmd.anchors?.length ? [...existing.anchors, ...cmd.anchors] : existing.anchors,
             state: "open",
-            superposeCount: cmd.superposeCount ?? existing.superposeCount,
+            superposeCount: cmd.superposeCount || (preferredSpecies && preferredSpecies.length >= 2) ? effectiveSuperpose : existing.superposeCount,
+            preferredSpecies: preferredSpecies?.length ? preferredSpecies : existing.preferredSpecies,
           },
           ts: cmd.ts,
         });
@@ -567,7 +575,7 @@ export function decide(state: KernelState, cmd: Command): DecideResult {
         const hasVisualAnchor = Boolean(cmd.anchors?.some((a) => a.kind === "lens"));
         const hole: Hole = {
           id: targetHoleId,
-          kind: (cmd.superposeCount ?? 1) > 1 ? "superposition" : hasVisualAnchor ? "aesthetic" : "unbuilt",
+          kind: effectiveSuperpose > 1 ? "superposition" : hasVisualAnchor ? "aesthetic" : "unbuilt",
           title: cmd.text.split("\n")[0].trim().slice(0, 80) || "新意图",
           intent: cmd.text,
           worldId: state.headWorldId,
@@ -575,7 +583,8 @@ export function decide(state: KernelState, cmd: Command): DecideResult {
           anchors: cmd.anchors ?? [],
           probes: cmd.probes ?? [],
           candidates: [],
-          superposeCount: Math.max(1, cmd.superposeCount ?? 1),
+          superposeCount: effectiveSuperpose,
+          preferredSpecies: preferredSpecies?.length ? preferredSpecies : undefined,
           impedance: {},
           activeImpulses: [],
           state: "open",

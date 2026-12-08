@@ -164,20 +164,13 @@
   },
   "species": [
     {
-      "id": "claude-opus",
-      "label": "Opus",
-      "harness": "claude",
-      "model": "opus",
-      "effort": "high",
-      "access": "write"
-    },
-    {
-      "id": "claude-fable",
-      "label": "Fable",
-      "harness": "claude",
-      "model": "fable",
-      "effort": "high",
-      "access": "write"
+      "id": "agy-neon",
+      "label": "Neon",
+      "harness": "agy",
+      "model": "gemini-4-neon-high",
+      "effort": "",
+      "access": "write",
+      "hint": "AGY · 极速视觉与全栈构建"
     },
     {
       "id": "codex-sol",
@@ -185,7 +178,8 @@
       "harness": "codex",
       "model": "gpt-6.2-sol",
       "effort": "high",
-      "access": "write"
+      "access": "write",
+      "hint": "Codex · 重型代码实现与测试"
     },
     {
       "id": "codex-astra",
@@ -193,15 +187,28 @@
       "harness": "codex",
       "model": "gpt-6.2-astra",
       "effort": "high",
-      "access": "write"
+      "access": "read",
+      "hint": "Codex · 只读红队审卷与挑刺"
     },
     {
-      "id": "agy-neon",
-      "label": "Neon",
-      "harness": "agy",
-      "model": "gemini-4-neon-high",
-      "effort": "",
-      "access": "write"
+      "id": "claude-opus",
+      "label": "Opus",
+      "harness": "claude",
+      "model": "opus",
+      "effort": "high",
+      "access": "write",
+      "hint": "Claude · 深层架构与创造直觉",
+      "quotaGuard": true
+    },
+    {
+      "id": "claude-fable",
+      "label": "Fable",
+      "harness": "claude",
+      "model": "fable",
+      "effort": "high",
+      "access": "write",
+      "hint": "Claude · 极端审美与终极破局",
+      "quotaGuard": true
     }
   ]
 }

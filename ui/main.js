@@ -1,5 +1,13 @@
 /**
- * AME-Ω One-Way Glass Workbench Controller (`ui/main.js`).
+ * Ame OhMyGod Workbench Controller (`ui/main.js`).
+ *
+ * Unifies:
+ *   - One-Way Obsidian Glass & Silicon Pantheon Dock (`jine.js`)
+ *   - Reality-First Stage, Quantum Curtain, Optical Reticle, Code & Diff (`stage.js`)
+ *   - Interactive Zoom/Pan Living Abyss & Immune Membrane (`space.js`)
+ *   - Sticky 2-Tab Crystal / Immune Membrane Drawer (`rules.js`)
+ *   - Live Silicon Fleet & Local CLI Diagnostics Popover
+ *   - Universal `Ctrl+K` Command & Quick-Jump Palette + Toast Feedback
  */
 
 import { api, DeltaSocket } from "./net.js";
@@ -16,17 +24,24 @@ const store = createStore({
   files: [],
   lenses: [],
   species: [],
+  harnesses: [],
+  hubDir: "",
   speciesStats: [],
   activeFile: null,
   previewWorldId: null,
   pendingAnchors: [],
   liveStreams: {},
+  // Pantheon summoning state
+  selectedSpecies: [],
+  duelMode: false,
   // Morphological surfaces
   showChat: true,
   showStage: false,
   showSpace: false,
   showRules: false,
   showProjects: false,
+  showFleet: false,
+  showPalette: false,
   deleteTarget: null,
 });
 
@@ -38,7 +53,13 @@ const paneSpace = $("pane-space");
 const mainGrid = $("main-grid");
 const drawerRules = $("drawer-rules");
 const popProjects = $("pop-projects");
+const popFleet = $("pop-fleet");
+const fleetBody = $("fleet-body");
+const modalPalette = $("modal-palette");
+const paletteInput = $("palette-input");
+const paletteList = $("palette-list");
 const modalDelete = $("modal-delete");
+const toastStack = $("toast-stack");
 
 const btnProjects = $("btn-projects");
 const projTitle = $("proj-title");
@@ -50,6 +71,18 @@ const btnRules = $("btn-rules");
 const rulesCount = $("rules-count");
 const btnStop = $("btn-stop");
 const btnCarry = $("btn-carry");
+const btnPalette = $("btn-palette");
+const btnFleet = $("btn-fleet");
+
+function toast(text, tone = "info") {
+  if (!toastStack || !text) return;
+  const item = el("div", { class: `om-toast ${tone}`, text });
+  toastStack.appendChild(item);
+  setTimeout(() => {
+    item.classList.add("fade");
+    setTimeout(() => item.remove(), 220);
+  }, 2600);
+}
 
 let refreshTimer = null;
 function scheduleRefresh(pid) {
@@ -108,6 +141,8 @@ async function loadProjects() {
   store.set({
     projects,
     species: spRes.species || [],
+    harnesses: spRes.harnesses || [],
+    hubDir: spRes.hubDir || "",
     speciesStats: spRes.stats || [],
     lenses: lensRes.lenses || [],
   });
@@ -153,12 +188,112 @@ async function loadProjectState(pid) {
 }
 
 const actions = {
+  toast,
   async say(payload) {
     const pid = store.get().projectId;
     if (!pid) return;
+    // Strip client-only previewUrl before persisting anchor
+    const cleanAnchors = (payload.anchors || []).map((a) => {
+      const { previewUrl, ...rest } = a;
+      return rest;
+    });
     store.set({ pendingAnchors: [] });
-    await api("POST", `/api/projects/${encodeURIComponent(pid)}/say`, payload);
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/say`, {
+      ...payload,
+      anchors: cleanAnchors,
+    });
     await loadProjectState(pid);
+  },
+  async retryHole(holeId, speciesId) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/retry-hole`, {
+      holeId,
+      speciesId,
+    });
+    toast("已重新唤醒硅基推演", "ok");
+    await loadProjectState(pid);
+  },
+  async attachImageDataUrl(dataUrl, name) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    const up = await api("POST", `/api/projects/${encodeURIComponent(pid)}/media`, {
+      dataUrl,
+      name: name || "参考图.png",
+    });
+    actions.addAnchor({
+      kind: "lens",
+      lensId: "image-ref",
+      path: up.name || "参考图",
+      locator: "参考图",
+      anchor: {},
+      cropRef: up.absPath,
+      previewUrl: up.url,
+    });
+    toast(`已附参考图：${up.name || "图片"}`, "ok");
+  },
+  async syncWorkspace() {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    try {
+      const res = await api("POST", `/api/projects/${encodeURIComponent(pid)}/sync-workspace`, {});
+      if (res.changed) {
+        toast("已捕获你的本地改动到现实分支", "ok");
+        await loadProjectState(pid);
+      } else {
+        toast("本地目录与当前现实完全一致", "info");
+      }
+    } catch (err) {
+      toast(String(err?.message || "本地同步失败"), "error");
+    }
+  },
+  async openFolder(dirPath) {
+    const target = dirPath || store.get().kernel?.workspacePath;
+    if (!target) return;
+    if (window.hbShell && typeof window.hbShell.openPath === "function") {
+      await window.hbShell.openPath(target);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(target);
+      toast(`已复制路径：${target}`, "ok");
+    } catch {
+      toast(target, "info");
+    }
+  },
+  toggleSpecies(speciesId) {
+    store.set((s) => {
+      const exists = s.selectedSpecies.includes(speciesId);
+      const next = exists
+        ? s.selectedSpecies.filter((id) => id !== speciesId)
+        : [...s.selectedSpecies, speciesId];
+      return {
+        ...s,
+        selectedSpecies: next,
+        duelMode: next.length >= 2 ? true : next.length === 1 ? false : s.duelMode,
+      };
+    });
+  },
+  clearSpeciesSelection() {
+    store.set((s) => ({ ...s, selectedSpecies: [], duelMode: false }));
+  },
+  toggleDuelMode() {
+    store.set((s) => {
+      if (s.selectedSpecies.length >= 2) {
+        return { ...s, selectedSpecies: [s.selectedSpecies[0]], duelMode: false };
+      }
+      if (s.selectedSpecies.length === 1) {
+        const first = s.selectedSpecies[0];
+        const firstSp = (s.species || []).find((sp) => sp.id === first);
+        const partner =
+          (s.species || []).find((sp) => sp.id !== first && sp.available !== false && sp.access === "write" && sp.vendor !== firstSp?.vendor) ||
+          (s.species || []).find((sp) => sp.id !== first && sp.available !== false);
+        if (partner) {
+          return { ...s, selectedSpecies: [first, partner.id], duelMode: true };
+        }
+      }
+      return { ...s, duelMode: !s.duelMode };
+    });
   },
   async pinRule({ statement, anchor }) {
     const pid = store.get().projectId;
@@ -177,6 +312,7 @@ const actions = {
     if (!pid) return;
     await api("POST", `/api/projects/${encodeURIComponent(pid)}/collapse`, { holeId, worldId });
     store.set({ previewWorldId: null });
+    toast("已落盘选定现实", "ok");
     await loadProjectState(pid);
   },
   async fuseWorlds(holeId, baseWorldId, worldA, worldB) {
@@ -191,12 +327,13 @@ const actions = {
         collapse: true,
       });
       store.set({ previewWorldId: null });
+      toast("两路现实已无冲突融合落盘", "ok");
       await loadProjectState(pid);
     } catch {
-      // If clean 3-way merge conflicts on same lines, let the silicon beast resolve it autonomously
       await api("POST", `/api/projects/${encodeURIComponent(pid)}/say`, {
         text: `将方案 ${worldA.slice(0, 6)} 与 ${worldB.slice(0, 6)} 的最强部分融合为一个无冲突现实`,
       });
+      toast("存在同行冲突，已交由硅基自主融合", "info");
       await loadProjectState(pid);
     }
   },
@@ -205,22 +342,26 @@ const actions = {
     if (!pid) return;
     await api("POST", `/api/projects/${encodeURIComponent(pid)}/branch`, { worldId });
     store.set({ previewWorldId: null });
+    toast("已回退并切换到该现实分支", "ok");
     await loadProjectState(pid);
   },
   selectFile(f) {
     store.set({ activeFile: f });
   },
-  jumpToFile(f) {
+  jumpToFile(f, mode = "preview") {
     store.set({ activeFile: f, showStage: true, showSpace: false });
+    stageView.setMode(mode);
   },
   previewWorld(wid) {
     store.set({ previewWorldId: wid });
   },
-  previewWorldAndStage(wid) {
+  previewWorldAndStage(wid, mode = "preview") {
     store.set({ previewWorldId: wid, showStage: true, showSpace: false });
+    stageView.setMode(mode);
   },
   addAnchor(anchor) {
     store.set((s) => ({ ...s, pendingAnchors: [...s.pendingAnchors, anchor], showChat: true }));
+    jineView.focusInput();
   },
   removeAnchor(idx) {
     store.set((s) => ({ ...s, pendingAnchors: s.pendingAnchors.filter((_, i) => i !== idx) }));
@@ -242,7 +383,15 @@ const rulesView = mountRules($("rules-body"), $("rules-tabs"), store, actions);
 /* ----------------------------------------------------------- Top Bar Controls */
 
 btnProjects.addEventListener("click", () => {
-  store.set((s) => ({ ...s, showProjects: !s.showProjects, showRules: false }));
+  store.set((s) => ({ ...s, showProjects: !s.showProjects, showRules: false, showFleet: false }));
+});
+
+btnFleet.addEventListener("click", () => {
+  store.set((s) => ({ ...s, showFleet: !s.showFleet, showProjects: false, showRules: false }));
+});
+
+btnPalette.addEventListener("click", () => {
+  openPalette();
 });
 
 btnChat.addEventListener("click", () => {
@@ -268,13 +417,14 @@ btnSpace.addEventListener("click", () => {
 });
 
 btnRules.addEventListener("click", () => {
-  store.set((s) => ({ ...s, showRules: !s.showRules, showProjects: false }));
+  store.set((s) => ({ ...s, showRules: !s.showRules, showProjects: false, showFleet: false }));
 });
 
 btnStop.addEventListener("click", async () => {
   const pid = store.get().projectId;
   if (!pid) return;
   await api("POST", `/api/projects/${encodeURIComponent(pid)}/stop`, {});
+  toast("已暂停全部硅基推演", "warn");
   await loadProjectState(pid);
 });
 
@@ -283,6 +433,141 @@ btnCarry.addEventListener("click", async () => {
   if (!pid) return;
   await api("POST", `/api/projects/${encodeURIComponent(pid)}/carry-on`, {});
   await loadProjectState(pid);
+});
+
+/* ----------------------------------------------------------- Command Palette (Ctrl+K) */
+
+let paletteItems = [];
+let paletteCursor = 0;
+
+function buildPaletteItems(query) {
+  const app = store.get();
+  const q = String(query || "").trim().toLowerCase();
+  const items = [];
+
+  items.push({ group: "动作", title: "同步本地文件夹改动", hint: "Shadow-Git", run: () => actions.syncWorkspace() });
+  items.push({ group: "动作", title: "打开当前项目文件夹", hint: app.kernel?.workspacePath || "", run: () => actions.openFolder() });
+  items.push({ group: "动作", title: app.duelMode ? "关闭量子双脑对决" : "开启量子双脑对决 (A/B 拉帘)", hint: "⚔", run: () => actions.toggleDuelMode() });
+
+  if ((app.files || []).length > 0) {
+    items.push({ group: "现场", title: "开启光学瞄准框选 (指哪改哪)", hint: "⌖", run: () => { store.set({ showStage: true, showSpace: false }); stageView.toggleReticle(true); } });
+    items.push({ group: "现场", title: "查看源码", hint: "Code", run: () => { store.set({ showStage: true, showSpace: false }); stageView.setMode("code"); } });
+    items.push({ group: "现场", title: "查看现实改动差分 (Diff)", hint: "Diff", run: () => { store.set({ showStage: true, showSpace: false }); stageView.setMode("diff"); } });
+  }
+
+  items.push({ group: "视图", title: "切换到深渊星图", hint: "深渊", run: () => store.set({ showSpace: true, showStage: false }) });
+  items.push({ group: "视图", title: "打开 / 收起印记抽屉", hint: "晶体 · 免疫膜", run: () => actions.toggleRules() });
+  items.push({ group: "视图", title: "查看本地硅基引擎状态", hint: "CLI", run: () => store.set({ showFleet: true, showProjects: false, showRules: false }) });
+
+  for (const sp of app.species || []) {
+    items.push({
+      group: "唤起引擎",
+      title: `${sp.label} · ${sp.hint || sp.model}`,
+      hint: sp.available === false ? "未安装" : "就绪",
+      run: () => actions.toggleSpecies(sp.id),
+    });
+  }
+
+  for (const f of app.files || []) {
+    items.push({
+      group: "文件",
+      title: f,
+      hint: "跳现场",
+      run: () => actions.jumpToFile(f, "preview"),
+    });
+  }
+
+  for (const p of app.projects || []) {
+    if (p.id === app.projectId) continue;
+    items.push({
+      group: "切空间",
+      title: p.title,
+      hint: p.workspacePath,
+      run: () => loadProjectState(p.id),
+    });
+  }
+
+  if (!q) return items.slice(0, 14);
+  return items.filter((it) => `${it.group} ${it.title} ${it.hint}`.toLowerCase().includes(q)).slice(0, 14);
+}
+
+function renderPalette() {
+  paletteItems = buildPaletteItems(paletteInput.value);
+  paletteCursor = Math.min(paletteCursor, Math.max(0, paletteItems.length - 1));
+  paletteList.innerHTML = "";
+  if (paletteItems.length === 0) {
+    paletteList.appendChild(el("div", { class: "om-palette-empty", text: "没有匹配的指令或文件" }));
+    return;
+  }
+  paletteItems.forEach((it, idx) => {
+    paletteList.appendChild(
+      el("button", {
+        class: `om-palette-item${idx === paletteCursor ? " active" : ""}`,
+        type: "button",
+        onClick: () => {
+          closePalette();
+          it.run();
+        },
+      }, [
+        el("span", { class: "om-palette-group", text: it.group }),
+        el("span", { class: "om-palette-title", text: it.title }),
+        el("span", { class: "om-palette-hint", text: it.hint || "" }),
+      ])
+    );
+  });
+}
+
+function openPalette() {
+  store.set({ showPalette: true, showProjects: false, showFleet: false });
+  paletteInput.value = "";
+  paletteCursor = 0;
+  renderPalette();
+  requestAnimationFrame(() => paletteInput.focus());
+}
+
+function closePalette() {
+  store.set({ showPalette: false });
+}
+
+paletteInput.addEventListener("input", () => {
+  paletteCursor = 0;
+  renderPalette();
+});
+paletteInput.addEventListener("keydown", (ev) => {
+  if (ev.key === "ArrowDown") {
+    ev.preventDefault();
+    paletteCursor = Math.min(paletteItems.length - 1, paletteCursor + 1);
+    renderPalette();
+  } else if (ev.key === "ArrowUp") {
+    ev.preventDefault();
+    paletteCursor = Math.max(0, paletteCursor - 1);
+    renderPalette();
+  } else if (ev.key === "Enter" && paletteItems[paletteCursor]) {
+    ev.preventDefault();
+    const chosen = paletteItems[paletteCursor];
+    closePalette();
+    chosen.run();
+  } else if (ev.key === "Escape") {
+    ev.preventDefault();
+    closePalette();
+  }
+});
+modalPalette.addEventListener("click", (ev) => {
+  if (ev.target === modalPalette) closePalette();
+});
+
+window.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+    ev.preventDefault();
+    if (store.get().showPalette) closePalette();
+    else openPalette();
+  } else if (ev.key === "Escape") {
+    const st = store.get();
+    if (st.showPalette) closePalette();
+    else if (st.deleteTarget) store.set({ deleteTarget: null });
+    else if (st.showFleet || st.showProjects) store.set({ showFleet: false, showProjects: false });
+    else stageView.closeOverlays();
+  }
 });
 
 /* ----------------------------------------------------------- Project Popover */
@@ -328,6 +613,68 @@ $("del-confirm").addEventListener("click", async () => {
   await loadProjects();
 });
 
+/* ----------------------------------------------------------- Fleet Status Popover */
+
+function renderFleet(app) {
+  fleetBody.innerHTML = "";
+  const harnesses = app.harnesses || [];
+  const species = app.species || [];
+  const statsBySpecies = new Map((app.speciesStats || []).map((st) => [st.speciesId, st]));
+
+  const harnessSec = el("div", { class: "om-fleet-section" });
+  harnessSec.appendChild(el("div", { class: "om-fleet-label", text: "本地 CLI 驱动" }));
+  for (const h of harnesses) {
+    if (h.id === "gemini-web") continue;
+    harnessSec.appendChild(
+      el("div", { class: `om-fleet-row${h.available ? " online" : " offline"}` }, [
+        el("div", { class: "om-fleet-row-top" }, [
+          el("span", { class: `om-mind-led ${h.available ? "on" : "off"}` }),
+          el("strong", { text: h.label || h.id }),
+          el("span", { class: "om-fleet-tag", text: h.available ? "就绪" : "未检测到" }),
+          h.canFork ? el("span", { class: "om-fleet-cap", text: "KV分叉" }) : null,
+          h.supportsMcp ? el("span", { class: "om-fleet-cap", text: "MCP" }) : null,
+        ]),
+        h.resolved ? el("div", { class: "om-fleet-path om-selectable", text: h.resolved }) : null,
+      ])
+    );
+  }
+  fleetBody.appendChild(harnessSec);
+
+  const spSec = el("div", { class: "om-fleet-section" });
+  spSec.appendChild(el("div", { class: "om-fleet-label", text: "可唤硅基物种（在对话底栏点击单选 / 多选对决）" }));
+  for (const sp of species) {
+    const stat = statsBySpecies.get(sp.id);
+    const statText = stat && stat.runs > 0
+      ? `实测 ${stat.runs} 次 · 平均 ${Math.round((stat.avgDurationMs || 0) / 1000)}s${stat.avgCacheHit != null ? ` · 缓存 ${Math.round(stat.avgCacheHit * 100)}%` : ""}`
+      : sp.model;
+    spSec.appendChild(
+      el("div", { class: "om-fleet-sp-row" }, [
+        el("div", { class: "om-fleet-sp-main" }, [
+          el("span", { class: `om-mind-led ${sp.available === false ? "off" : "on"}` }),
+          el("strong", { text: sp.label }),
+          el("span", { class: "om-fleet-sp-hint", text: sp.hint || sp.vendor }),
+        ]),
+        el("div", { class: "om-fleet-sp-sub", text: statText }),
+      ])
+    );
+  }
+  fleetBody.appendChild(spSec);
+
+  if (app.hubDir) {
+    fleetBody.appendChild(
+      el("div", { class: "om-fleet-foot" }, [
+        el("span", { class: "om-fleet-path om-selectable", text: app.hubDir }),
+        el("button", {
+          class: "ngo-btn om-mini-btn",
+          type: "button",
+          text: "打开配置仓",
+          onClick: () => actions.openFolder(app.hubDir),
+        }),
+      ])
+    );
+  }
+}
+
 /* ----------------------------------------------------------- Master Render */
 
 function renderAll(app) {
@@ -336,8 +683,11 @@ function renderAll(app) {
 
   projTitle.textContent = ks ? ks.title : "Ame OhMyGod";
   btnProjects.setAttribute("aria-expanded", app.showProjects ? "true" : "false");
+  btnFleet.setAttribute("aria-expanded", app.showFleet ? "true" : "false");
   popProjects.hidden = !app.showProjects;
+  popFleet.hidden = !app.showFleet;
   drawerRules.hidden = !app.showRules;
+  modalPalette.hidden = !app.showPalette;
 
   btnStage.hidden = !hasArtifacts;
   btnChat.setAttribute("aria-pressed", app.showChat ? "true" : "false");
@@ -345,15 +695,13 @@ function renderAll(app) {
   btnSpace.setAttribute("aria-pressed", app.showSpace ? "true" : "false");
   btnRules.setAttribute("aria-pressed", app.showRules ? "true" : "false");
 
-  // Distilled crystal count badge
   const liveAxioms = ks
     ? (ks.cellOrder || []).map((id) => ks.cells[id]).filter((c) => c && c.kind === "axiom" && (c.status === "live" || c.status === "perturbed")).length
     : 0;
   rulesCount.hidden = liveAxioms === 0;
   rulesCount.textContent = String(liveAxioms);
 
-  // Heartbeat indicator (pure visual pulse, no engineer chatter)
-  const runningImp = ks ? Object.values(ks.impulses || {}).filter((i) => i.status === "running").length : 0;
+  const runningImp = ks ? Object.values(ks.impulses || {}).filter((i) => i.status === "running" || i.status === "starting").length : 0;
   const openHoles = ks ? Object.values(ks.holes || {}).filter((h) => h.state === "open").length : 0;
   btnStop.hidden = runningImp === 0;
   btnCarry.hidden = !(ks && ks.heldByHuman && openHoles > 0);
@@ -361,7 +709,7 @@ function renderAll(app) {
   if (runningImp > 0) {
     statusPill.hidden = false;
     statusPill.className = "om-heartbeat live";
-    statusPill.title = `${runningImp}`;
+    statusPill.title = `${runningImp} 路推演中`;
   } else if (ks && ks.heldByHuman) {
     statusPill.hidden = false;
     statusPill.className = "om-heartbeat held";
@@ -370,7 +718,7 @@ function renderAll(app) {
     statusPill.hidden = true;
   }
 
-  // Morphological layout calculation
+  // Morphological layout
   let layout = "solo";
   if (app.showSpace) {
     layout = app.showChat ? "space-split" : "space";
@@ -405,6 +753,16 @@ function renderAll(app) {
             el("button", {
               class: "ngo-btn",
               type: "button",
+              title: "在资源管理器中打开目录",
+              text: "打开",
+              onClick: (ev) => {
+                ev.stopPropagation();
+                actions.openFolder(p.workspacePath);
+              },
+            }),
+            el("button", {
+              class: "ngo-btn",
+              type: "button",
               text: p.status === "archived" ? "恢复" : "归档",
               onClick: async (ev) => {
                 ev.stopPropagation();
@@ -432,6 +790,8 @@ function renderAll(app) {
     }
   }
 
+  if (app.showFleet) renderFleet(app);
+
   modalDelete.hidden = !app.deleteTarget;
 
   jineView.render(app);
@@ -447,6 +807,9 @@ if (window.hbShell && window.hbShell.headless) {
     store,
     stageView,
     spaceView,
+    actions,
+    openPalette,
+    closePalette,
     loadProjectState,
     setView(opts) {
       store.set(opts);

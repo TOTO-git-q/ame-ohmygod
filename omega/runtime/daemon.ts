@@ -31,7 +31,7 @@ import type {
 import { findElectronBinary, OpticalCortex } from "../cortex/optical.ts";
 import { runProofWithCas } from "../cortex/runner.ts";
 import { WorldStore } from "../reality/worldstore.ts";
-import type { HarnessConfig } from "./drivers.ts";
+import { checkHarnessAvailability, type HarnessConfig } from "./drivers.ts";
 import { McpGateway } from "./mcp.ts";
 import { ResonanceEngine } from "./resonance.ts";
 import { WsHub } from "./ws.ts";
@@ -377,16 +377,29 @@ export async function startOmegaDaemon(opts: DaemonOptions = {}): Promise<OmegaD
 
       if (method === "GET" && pathname === "/api/species") {
         const reg = resonance.getRegistry();
-        sendJson(res, 200, {
-          species: reg.species,
-          harnesses: Object.entries(reg.harnesses).map(([id, h]) => ({
+        const exeVars = { python: process.env.AME_PYTHON || "python", root: repoRoot };
+        const harnessAvailability = new Map<string, { available: boolean; resolved: string }>();
+        const harnesses = Object.entries(reg.harnesses).map(([id, h]) => {
+          const check = checkHarnessAvailability(h, exeVars);
+          harnessAvailability.set(id, check);
+          return {
             id,
             vendor: h.vendor,
             label: h.label,
             canFork: h.canFork,
             liveInput: h.liveInput,
             supportsMcp: h.supportsMcp,
+            available: check.available,
+            resolved: check.resolved,
+          };
+        });
+        sendJson(res, 200, {
+          hubDir,
+          species: reg.species.map((sp) => ({
+            ...sp,
+            available: harnessAvailability.get(sp.harness)?.available ?? false,
           })),
+          harnesses,
           stats: db.getEmpiricalStats(),
         });
         return;
@@ -503,6 +516,7 @@ export async function startOmegaDaemon(opts: DaemonOptions = {}): Promise<OmegaD
             superposeCount?: number;
             probes?: ProbeSpec[];
             speciesId?: string;
+            preferredSpecies?: string[];
             autoRun?: boolean;
           };
           const text = String(body.text ?? "").trim();
@@ -510,19 +524,126 @@ export async function startOmegaDaemon(opts: DaemonOptions = {}): Promise<OmegaD
             sendJson(res, 400, { error: "text is required" });
             return;
           }
+          const preferredSpecies = Array.isArray(body.preferredSpecies) && body.preferredSpecies.length > 0
+            ? body.preferredSpecies.filter((s): s is string => typeof s === "string" && s.length > 0)
+            : body.speciesId
+              ? [body.speciesId]
+              : undefined;
           const r = dispatch(pid, {
             type: "HUMAN_SAY",
             text,
             anchors: body.anchors,
             holeId: body.holeId,
             superposeCount: body.superposeCount,
+            preferredSpecies,
             probes: body.probes,
             ts: new Date().toISOString(),
           });
           if (r.ok && body.autoRun !== false && r.effects.some((e) => e.type === "SCHEDULE_RESONANCE")) {
-            resonance.tick(pid, { forcedSpeciesId: body.speciesId });
+            resonance.tick(pid, { forcedSpeciesId: preferredSpecies?.length === 1 ? preferredSpecies[0] : body.speciesId });
           }
           sendJson(res, r.ok ? 200 : 400, { ok: r.ok, events: r.events, state: states.get(pid), error: r.error });
+          return;
+        }
+
+        if (method === "POST" && sub === "/retry-hole") {
+          const body = JSON.parse((await readBody(req)) || "{}") as {
+            holeId?: string;
+            speciesId?: string;
+            preferredSpecies?: string[];
+          };
+          const hole = body.holeId ? st.holes[body.holeId] : undefined;
+          if (!hole) {
+            sendJson(res, 404, { error: "hole not found" });
+            return;
+          }
+          const preferred = Array.isArray(body.preferredSpecies) && body.preferredSpecies.length > 0
+            ? body.preferredSpecies
+            : body.speciesId
+              ? [body.speciesId]
+              : undefined;
+          const r = dispatch(pid, {
+            type: "HUMAN_SAY",
+            text: hole.intent,
+            holeId: hole.id,
+            preferredSpecies: preferred,
+            superposeCount: preferred && preferred.length >= 2 ? preferred.length : 1,
+            ts: new Date().toISOString(),
+          });
+          if (r.ok) {
+            resonance.tick(pid, { forcedSpeciesId: preferred?.length === 1 ? preferred[0] : undefined });
+          }
+          sendJson(res, r.ok ? 200 : 400, { ok: r.ok, state: states.get(pid), error: r.error });
+          return;
+        }
+
+        if (method === "POST" && sub === "/media") {
+          const rawBody = await readBody(req, 16 * 1024 * 1024);
+          const body = JSON.parse(rawBody || "{}") as {
+            dataUrl?: string;
+            base64?: string;
+            mime?: string;
+            name?: string;
+          };
+          let mime = body.mime || "image/png";
+          let b64 = body.base64 || "";
+          if (body.dataUrl) {
+            const m = /^data:([^;]+);base64,(.+)$/.exec(body.dataUrl);
+            if (!m) {
+              sendJson(res, 400, { error: "invalid dataUrl" });
+              return;
+            }
+            mime = m[1];
+            b64 = m[2];
+          }
+          if (!b64) {
+            sendJson(res, 400, { error: "image data is required" });
+            return;
+          }
+          const buf = Buffer.from(b64, "base64");
+          const ext = mime.includes("jpeg") || mime.includes("jpg")
+            ? ".jpg"
+            : mime.includes("webp")
+              ? ".webp"
+              : mime.includes("gif")
+                ? ".gif"
+                : ".png";
+          const sha = crypto.createHash("sha256").update(buf).digest("hex").slice(0, 16);
+          const uploadsDir = path.join(hubDir, "media", pid, "uploads");
+          fs.mkdirSync(uploadsDir, { recursive: true });
+          const fname = `${sha}${ext}`;
+          const absPath = path.join(uploadsDir, fname);
+          fs.writeFileSync(absPath, buf);
+          sendJson(res, 200, {
+            ok: true,
+            absPath,
+            url: `/media/${encodeURIComponent(pid)}/uploads/${fname}`,
+            name: body.name || fname,
+            size: buf.length,
+          });
+          return;
+        }
+
+        if (method === "POST" && sub === "/sync-workspace") {
+          if (!st.workspacePath || !fs.existsSync(st.workspacePath)) {
+            sendJson(res, 400, { error: "workspace directory not found" });
+            return;
+          }
+          const headWorld = st.worlds[st.headWorldId];
+          const captured = store.capture(st.workspacePath, {
+            parentId: st.headWorldId,
+            cause: "human_edit",
+            label: "本地同步",
+          });
+          if (headWorld && captured.treeHash === headWorld.treeHash) {
+            sendJson(res, 200, { ok: true, changed: false, state: states.get(pid) });
+            return;
+          }
+          const ts = new Date().toISOString();
+          dispatch(pid, { type: "RECORD_WORLD", world: captured, setHead: true, ts });
+          const skel = store.extractSkeleton(captured.id);
+          dispatch(pid, { type: "UPDATE_SKELETON", skeletonText: skel, ts });
+          sendJson(res, 200, { ok: true, changed: true, world: captured, state: states.get(pid) });
           return;
         }
 
@@ -688,6 +809,33 @@ export async function startOmegaDaemon(opts: DaemonOptions = {}): Promise<OmegaD
         if (method === "GET" && worldFilesMatch) {
           const wid = worldFilesMatch[1];
           sendJson(res, 200, { worldId: wid, files: store.listFiles(wid) });
+          return;
+        }
+
+        const worldTextMatch = /^\/worlds\/([^/]+)\/text$/.exec(sub);
+        if (method === "GET" && worldTextMatch) {
+          const wid = worldTextMatch[1];
+          const rel = parsedUrl.searchParams.get("path") || "";
+          if (!rel) {
+            sendJson(res, 400, { error: "path query parameter is required" });
+            return;
+          }
+          const buf = store.readFile(wid, rel);
+          if (buf === null) {
+            sendJson(res, 404, { error: "file not found in world" });
+            return;
+          }
+          const maxBytes = 512 * 1024;
+          const isBinary = buf.subarray(0, 4096).includes(0);
+          sendJson(res, 200, {
+            ok: true,
+            worldId: wid,
+            path: rel,
+            size: buf.length,
+            binary: isBinary,
+            truncated: buf.length > maxBytes,
+            text: isBinary ? "" : buf.subarray(0, maxBytes).toString("utf8"),
+          });
           return;
         }
 
