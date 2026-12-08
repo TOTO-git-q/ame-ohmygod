@@ -420,8 +420,40 @@ export function parseStreamLine(
   if (parser === "agy-stream") {
     const out: NormalizedStreamEvent[] = [];
     const type = obj.type ?? obj.event;
-    if (type === "init" && typeof obj.conversation_id === "string") {
-      out.push({ ev: "init", handle: obj.conversation_id });
+    if (type === "init") {
+      const initObj = (obj.init as Record<string, unknown> | undefined) ?? obj;
+      const cid =
+        typeof obj.conversation_id === "string"
+          ? obj.conversation_id
+          : typeof initObj.conversation_id === "string"
+            ? initObj.conversation_id
+            : undefined;
+      if (cid) out.push({ ev: "init", handle: cid, model: typeof initObj.model === "string" ? initObj.model : undefined });
+    } else if (type === "step_update") {
+      const su = (obj.step_update as Record<string, unknown> | undefined) ?? {};
+      if (typeof su.conversation_id === "string" && su.step_index === 0) {
+        out.push({ ev: "init", handle: su.conversation_id });
+      }
+      if (typeof su.text_delta === "string" && su.text_delta) {
+        out.push({ ev: "delta", text: su.text_delta });
+      }
+      if (typeof su.thinking_delta === "string" && su.thinking_delta) {
+        out.push({ ev: "thinking", text: su.thinking_delta });
+      }
+      if (typeof su.tool_name === "string" && su.state === "ACTIVE") {
+        out.push({ ev: "tool", name: su.tool_name, target: typeof su.tool_target === "string" ? su.tool_target : undefined });
+      } else if (su.step_type && typeof su.step_type === "string" && su.step_type !== "user_input" && su.step_type !== "agent_response" && su.state === "ACTIVE") {
+        out.push({ ev: "tool", name: su.step_type });
+      }
+      const u = su.usage as Record<string, number> | undefined;
+      if (u) {
+        out.push({
+          ev: "usage",
+          inputTokens: typeof u.input_tokens === "number" ? u.input_tokens : undefined,
+          cacheReadTokens: typeof u.cache_read_tokens === "number" ? u.cache_read_tokens : undefined,
+          outputTokens: typeof u.output_tokens === "number" ? u.output_tokens : undefined,
+        });
+      }
     } else if ((type === "delta" || type === "text") && typeof obj.text === "string") {
       out.push({ ev: "delta", text: obj.text });
     } else if (type === "thinking" && typeof obj.text === "string") {
@@ -437,13 +469,33 @@ export function parseStreamLine(
         costUsd: typeof obj.cost_usd === "number" ? obj.cost_usd : undefined,
       });
     } else if (type === "result") {
-      out.push({
-        ev: "result",
-        text: typeof obj.text === "string" ? obj.text : undefined,
-        handle: typeof obj.conversation_id === "string" ? obj.conversation_id : undefined,
-      });
-    } else if (type === "error" && typeof obj.message === "string") {
-      out.push({ ev: "error", message: obj.message });
+      const resObj = (obj.result as Record<string, unknown> | undefined) ?? obj;
+      const u = resObj.usage as Record<string, number> | undefined;
+      if (u) {
+        out.push({
+          ev: "usage",
+          inputTokens: typeof u.input_tokens === "number" ? u.input_tokens : undefined,
+          cacheReadTokens: typeof u.cache_read_tokens === "number" ? u.cache_read_tokens : undefined,
+          outputTokens: typeof u.output_tokens === "number" ? u.output_tokens : undefined,
+        });
+      }
+      const text =
+        typeof resObj.response === "string"
+          ? resObj.response
+          : typeof resObj.text === "string"
+            ? resObj.text
+            : undefined;
+      const handle =
+        typeof resObj.conversation_id === "string"
+          ? resObj.conversation_id
+          : typeof obj.conversation_id === "string"
+            ? obj.conversation_id
+            : undefined;
+      out.push({ ev: "result", text, handle });
+    } else if (type === "error") {
+      const errObj = (obj.error as Record<string, unknown> | undefined) ?? obj;
+      const msg = typeof errObj.message === "string" ? errObj.message : JSON.stringify(errObj);
+      out.push({ ev: "error", message: msg });
     }
     return out;
   }

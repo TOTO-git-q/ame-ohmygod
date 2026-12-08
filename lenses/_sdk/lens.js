@@ -106,9 +106,9 @@
   function applyTheme(msg) {
     var root = document.documentElement;
     if (msg.theme) root.setAttribute('data-theme', msg.theme);
-    // chrome: "full" (default, standalone debugging) | "compact" (the host already shows name / step / change counts:
-    // the shared .lt-* bar keeps only the lens's own controls and folds its informational text into a hover tip)
-    root.setAttribute('data-chrome', msg.chrome === 'compact' ? 'compact' : 'full');
+    // chrome: "full" (default, standalone debugging) | "compact" (thin lens toolbar) | "bare" (zero toolbar, full-bleed reality for Quantum Curtain)
+    var chromeMode = msg.chrome === 'bare' ? 'bare' : (msg.chrome === 'compact' ? 'compact' : 'full');
+    root.setAttribute('data-chrome', chromeMode);
     var tokens = msg.tokens || {};
     for (var k in tokens) root.style.setProperty(k.indexOf('--') === 0 ? k : '--' + k, tokens[k]);
     loadChromeFont(tokens);

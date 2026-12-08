@@ -134,13 +134,14 @@
         "permission": "mcp(ame/{tool})",
         "args": [["--settings", "{\"permissions\":{\"allow\":{mcp_allow},\"deny\":{access_deny}}}"]]
       },
-      "access": { "read": [], "write": [] },
+      "access": { "read": ["--mode", "plan"], "write": [] },
       "accessDeny": {
         "read": ["write_file({cwd})", "command(*)"],
         "write": []
       },
       "new": [
         "--input-format", "stream-json", "--output-format", "stream-json",
+        "{access_args}",
         ["--model", "{model}"], ["--effort", "{effort}"],
         ["--add-dir", "{image_dir}"],
         "{mcp_args}", "-p", ""

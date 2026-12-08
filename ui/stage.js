@@ -1,28 +1,41 @@
 /**
- * Reality-First Stage Lens Surface + Quantum Curtain Superposition (`ui/stage.js`).
+ * Reality-First Full-Bleed Stage & Quantum Curtain (`ui/stage.js`).
  *
- * Mounts any of the 8 Stage Lenses (`lenses/<id>/view.html`) directly over
- * immutable Shadow-Git WorldStore HTTP URLs (`/api/projects/:id/worlds/:wid/fs/*`).
+ * Zero button salad. Zero file-tree waste by default. Zero truncated bottom pills.
+ * Zero sliced double-toolbars.
  *
- * When a Hole has 2+ competing candidate worlds, renders the Quantum Curtain
- * switcher right in the stage bar:
- *   `方案 A | 方案 B | 拉帘对比 | 就用这个`
- * allowing instant draggable side-by-side live comparison and 1-click collapse to disk.
+ * - HTML realities mount full-bleed directly from Shadow-Git WorldStore HTTP URLs
+ *   (`/api/projects/:id/worlds/:wid/fs/*`) so the Quantum Curtain laser slices
+ *   cleanly across two pure living realities edge-to-edge.
+ * - Non-HTML realities (DOCX / XLSX / PPTX / 3D / Image / Video) mount through
+ *   their registered Stage Lens (`chrome: "bare"` in curtain mode, `"compact"` solo).
+ * - Competing worlds present ONE unmistakable scepter: `留 A | 留 B | 融合`.
  */
 
 import { el, matchLensClient, pickDefaultArtifact } from "./rx.js";
 
+function isHtmlPath(relPath) {
+  return /\.(html?|xhtml)$/i.test(String(relPath || ""));
+}
+
+function worldFileUrl(pid, worldId, filePath) {
+  return `${location.origin}/api/projects/${encodeURIComponent(pid)}/worlds/${encodeURIComponent(worldId)}/fs/${filePath
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/")}`;
+}
+
 export function mountStage(container, store, actions) {
   let fileFilter = "";
-  let showFiles = true;
-  let annotateMode = false;
+  let showFiles = false; // Collapsed by default — reality takes 100% of the frame
+  let useDeviceLens = false; // Optional toggle for desktop-web device bezel; default is pure full-bleed live reality
   let curtainMode = "curtain"; // "a" | "b" | "curtain"
   let wipePct = 50;
   let lastLoadedKeyA = "";
   let lastLoadedKeyB = "";
 
   const bar = el("div", { class: "om-stage-bar" });
-  const fileRail = el("div", { class: "om-file-rail" });
+  const fileRail = el("div", { class: "om-file-rail", hidden: true });
   const fileSearch = el("input", { class: "ngo-input", type: "text", placeholder: "筛文件" });
   fileSearch.addEventListener("input", () => {
     fileFilter = fileSearch.value.trim().toLowerCase();
@@ -46,25 +59,33 @@ export function mountStage(container, store, actions) {
   const tagLeft = el("div", { class: "om-curtain-tag left", hidden: true });
   const tagRight = el("div", { class: "om-curtain-tag right", hidden: true });
   const handle = el("div", { class: "om-curtain-handle", hidden: true }, [
+    el("div", { class: "om-curtain-laser" }),
     el("div", { class: "om-curtain-knob", text: "⇄" }),
   ]);
-  const pinLayer = el("div", { class: "om-pin-layer" });
 
-  // Draggable Quantum Curtain pointer handling
+  // Smooth full-viewport pointer drag for Quantum Curtain
   let dragging = false;
+  function setWipeFromClientX(clientX) {
+    const rect = viewport.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    wipePct = Math.max(4, Math.min(96, ((clientX - rect.left) / rect.width) * 100));
+    viewport.style.setProperty("--wipe", `${wipePct}%`);
+  }
   handle.addEventListener("pointerdown", (ev) => {
     dragging = true;
+    viewport.classList.add("dragging");
     handle.setPointerCapture(ev.pointerId);
+    setWipeFromClientX(ev.clientX);
     ev.preventDefault();
   });
   handle.addEventListener("pointermove", (ev) => {
     if (!dragging) return;
-    const rect = viewport.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    wipePct = Math.max(5, Math.min(95, ((ev.clientX - rect.left) / rect.width) * 100));
-    viewport.style.setProperty("--wipe", `${wipePct}%`);
+    setWipeFromClientX(ev.clientX);
   });
-  const endDrag = () => { dragging = false; };
+  const endDrag = () => {
+    dragging = false;
+    viewport.classList.remove("dragging");
+  };
   handle.addEventListener("pointerup", endDrag);
   handle.addEventListener("pointercancel", endDrag);
 
@@ -73,14 +94,13 @@ export function mountStage(container, store, actions) {
   viewport.appendChild(tagLeft);
   viewport.appendChild(tagRight);
   viewport.appendChild(handle);
-  viewport.appendChild(pinLayer);
 
   const body = el("div", { class: "om-stage-body" }, [fileRail, viewport]);
   container.innerHTML = "";
   container.appendChild(bar);
   container.appendChild(body);
 
-  // Listen to Stage Lens SDK messages from frameA / frameB
+  // Stage Lens SDK handshake for non-HTML artifacts (DOCX/XLSX/PPTX/3D/Image)
   const pendingLoad = new WeakMap();
   window.addEventListener("message", (ev) => {
     const m = ev.data;
@@ -90,9 +110,7 @@ export function mountStage(container, store, actions) {
 
     if (m.type === "stage:ready") {
       const payload = pendingLoad.get(src === frameA.contentWindow ? frameA : frameB);
-      if (payload) {
-        src.postMessage(payload, "*");
-      }
+      if (payload) src.postMessage(payload, "*");
     } else if (m.type === "stage:annotate" || m.type === "stage:select") {
       const st = store.get();
       const relPath = st.activeFile || "";
@@ -111,25 +129,32 @@ export function mountStage(container, store, actions) {
     }
   });
 
-  function loadIntoFrame(frame, keyRef, pid, worldId, prevWorldId, filePath, lens) {
-    const key = `${pid}|${worldId}|${prevWorldId || ""}|${filePath}|${lens.id}`;
+  function loadIntoFrame(frame, keyRef, pid, worldId, prevWorldId, filePath, lens, bareMode) {
+    const directHtml = isHtmlPath(filePath) && (bareMode || !useDeviceLens);
+    const chrome = bareMode ? "bare" : "compact";
+    const key = `${pid}|${worldId}|${prevWorldId || ""}|${filePath}|${directHtml ? "direct" : lens.id}|${chrome}`;
     if (keyRef.val === key) return;
     keyRef.val = key;
 
-    const targetUrl = `${location.origin}/api/projects/${encodeURIComponent(pid)}/worlds/${encodeURIComponent(worldId)}/fs/${filePath.split("/").map(encodeURIComponent).join("/")}`;
-    const prevUrl = prevWorldId
-      ? `${location.origin}/api/projects/${encodeURIComponent(pid)}/worlds/${encodeURIComponent(prevWorldId)}/fs/${filePath.split("/").map(encodeURIComponent).join("/")}`
-      : null;
+    const targetUrl = worldFileUrl(pid, worldId, filePath);
+    if (directHtml) {
+      pendingLoad.delete(frame);
+      if (frame.getAttribute("src") !== targetUrl) {
+        frame.setAttribute("src", targetUrl);
+      }
+      return;
+    }
 
+    const prevUrl = prevWorldId ? worldFileUrl(pid, prevWorldId, filePath) : null;
     const loadMsg = {
       hb: 1,
       type: "stage:load",
-      chrome: "compact",
+      chrome,
       theme: "ngo",
       target: { url: targetUrl, path: filePath },
       prev: prevUrl ? { url: prevUrl, path: filePath } : null,
       step: { n: 1 },
-      mode: { annotate: annotateMode },
+      mode: { annotate: false },
       annotations: [],
     };
     pendingLoad.set(frame, loadMsg);
@@ -168,37 +193,41 @@ export function mountStage(container, store, actions) {
     }
 
     const raceHole = findSuperpositionHole(ks);
-    const speciesLabel = new Map((app.species || []).map((s) => [s.id, s.label || s.id]));
+    const isHtml = isHtmlPath(activeFile);
 
-    // Stage Top Bar
+    // Minimal Razor-Clean Stage Bar
     bar.innerHTML = "";
-    const leftGroup = el("div", { class: "om-stage-bar-group" }, [
-      el("button", {
-        class: "ngo-btn",
-        type: "button",
-        "aria-pressed": showFiles ? "true" : "false",
-        text: "文件",
-        onClick: () => { showFiles = !showFiles; render(store.get()); },
-      }),
-      el("button", {
-        class: "ngo-btn",
-        type: "button",
-        "aria-pressed": annotateMode ? "true" : "false",
-        text: "钉成规矩",
-        onClick: () => {
-          annotateMode = !annotateMode;
-          const m = { hb: 1, type: "stage:mode", annotate: annotateMode };
-          try { frameA.contentWindow?.postMessage(m, "*"); } catch {}
-          try { frameB.contentWindow?.postMessage(m, "*"); } catch {}
-          render(store.get());
-        },
-      }),
-    ]);
-
-    if (activeFile) {
-      const lens = matchLensClient(lenses, activeFile);
+    const leftGroup = el("div", { class: "om-stage-bar-group" });
+    if (files.length > 1) {
       leftGroup.appendChild(
-        el("span", { class: "om-metric", text: `${activeFile}${lens ? ` · ${lens.name}` : ""}` })
+        el("button", {
+          class: "ngo-btn",
+          type: "button",
+          "aria-pressed": showFiles ? "true" : "false",
+          text: "文件",
+          onClick: () => {
+            showFiles = !showFiles;
+            render(store.get());
+          },
+        })
+      );
+    }
+    if (activeFile) {
+      leftGroup.appendChild(el("span", { class: "om-stage-file-pill", text: activeFile }));
+    }
+    if (isHtml && !raceHole) {
+      leftGroup.appendChild(
+        el("button", {
+          class: "ngo-btn",
+          type: "button",
+          "aria-pressed": useDeviceLens ? "true" : "false",
+          text: "画框",
+          onClick: () => {
+            useDeviceLens = !useDeviceLens;
+            lastLoadedKeyA = "";
+            render(store.get());
+          },
+        })
       );
     }
 
@@ -206,57 +235,83 @@ export function mountStage(container, store, actions) {
     if (raceHole) {
       const cA = raceHole.candidates[0];
       const cB = raceHole.candidates[1];
-      const lblA = `方案 A (${speciesLabel.get(cA.speciesId) || cA.speciesId})`;
-      const lblB = `方案 B (${speciesLabel.get(cB.speciesId) || cB.speciesId})`;
 
       const seg = el("div", { class: "ngo-seg" }, [
         el("button", {
           type: "button",
           "aria-checked": curtainMode === "a" ? "true" : "false",
-          text: "方案 A",
+          text: "A",
           onClick: () => { curtainMode = "a"; render(store.get()); },
         }),
         el("button", {
           type: "button",
-          "aria-checked": curtainMode === "b" ? "true" : "false",
-          text: "方案 B",
-          onClick: () => { curtainMode = "b"; render(store.get()); },
+          "aria-checked": curtainMode === "curtain" ? "true" : "false",
+          text: "拉帘",
+          onClick: () => { curtainMode = "curtain"; render(store.get()); },
         }),
         el("button", {
           type: "button",
-          "aria-checked": curtainMode === "curtain" ? "true" : "false",
-          text: "拉帘对比",
-          onClick: () => { curtainMode = "curtain"; render(store.get()); },
+          "aria-checked": curtainMode === "b" ? "true" : "false",
+          text: "B",
+          onClick: () => { curtainMode = "b"; render(store.get()); },
         }),
       ]);
       rightGroup.appendChild(seg);
 
-      const pickWorld = curtainMode === "b" ? cB : cA;
-      rightGroup.appendChild(
-        el("button", {
-          class: "ngo-btn primary",
-          type: "button",
-          text: curtainMode === "curtain" ? "用方案 A" : "就用这个",
-          onClick: () => actions.collapseWorld(raceHole.id, pickWorld.worldId),
-        })
-      );
-      if (curtainMode === "curtain") {
+      if (curtainMode === "a") {
         rightGroup.appendChild(
           el("button", {
             class: "ngo-btn primary",
             type: "button",
-            text: "用方案 B",
+            text: "留 A",
+            onClick: () => actions.collapseWorld(raceHole.id, cA.worldId),
+          })
+        );
+      } else if (curtainMode === "b") {
+        rightGroup.appendChild(
+          el("button", {
+            class: "ngo-btn primary",
+            type: "button",
+            text: "留 B",
             onClick: () => actions.collapseWorld(raceHole.id, cB.worldId),
+          })
+        );
+      } else {
+        rightGroup.appendChild(
+          el("button", {
+            class: "ngo-btn primary",
+            type: "button",
+            text: "留 A",
+            onClick: () => actions.collapseWorld(raceHole.id, cA.worldId),
+          })
+        );
+        rightGroup.appendChild(
+          el("button", {
+            class: "ngo-btn primary",
+            type: "button",
+            text: "留 B",
+            onClick: () => actions.collapseWorld(raceHole.id, cB.worldId),
+          })
+        );
+        rightGroup.appendChild(
+          el("button", {
+            class: "ngo-btn",
+            type: "button",
+            text: "融合",
+            onClick: () => actions.fuseWorlds(raceHole.id, raceHole.worldId, cA.worldId, cB.worldId),
           })
         );
       }
 
-      tagLeft.textContent = `${lblA}${cA.energy === 0 ? " ✓" : ""}`;
-      tagRight.textContent = `${lblB}${cB.energy === 0 ? " ✓" : ""}`;
+      // Crisp obsidian-glass corner stamps (NO long strings, NO overlap)
+      tagLeft.innerHTML = "";
+      tagLeft.appendChild(el("span", { class: `om-dot ${cA.energy === 0 ? "ok" : "wait"}` }));
+      tagLeft.appendChild(el("span", { text: "A" }));
+
+      tagRight.innerHTML = "";
+      tagRight.appendChild(el("span", { class: `om-dot ${cB.energy === 0 ? "ok" : "wait"}` }));
+      tagRight.appendChild(el("span", { text: "B" }));
     } else if (app.previewWorldId && app.previewWorldId !== ks.headWorldId) {
-      rightGroup.appendChild(
-        el("span", { class: "om-metric", text: `回看 ${app.previewWorldId.slice(0, 7)}` })
-      );
       rightGroup.appendChild(
         el("button", {
           class: "ngo-btn primary",
@@ -278,102 +333,64 @@ export function mountStage(container, store, actions) {
     bar.appendChild(leftGroup);
     bar.appendChild(rightGroup);
 
-    // File Rail
-    fileRail.hidden = !showFiles;
-    fileList.innerHTML = "";
-    const filtered = files.filter((f) => !fileFilter || f.toLowerCase().includes(fileFilter));
-    for (const f of filtered) {
-      const lens = matchLensClient(lenses, f);
-      const iconSrc = lens && lens.icon ? `/lenses/${encodeURIComponent(lens.id)}/${lens.icon}` : "/ui/ngo/img/icon_desktop_text.png";
-      fileList.appendChild(
-        el("button", {
-          class: `om-file-item${f === activeFile ? " active" : ""}`,
-          type: "button",
-          title: f,
-          onClick: () => actions.selectFile(f),
-        }, [
-          el("img", { src: iconSrc, width: "16", height: "16", alt: "" }),
-          el("span", { text: f }),
-        ])
-      );
+    // File Rail (collapsed by default)
+    fileRail.hidden = !showFiles || files.length <= 1;
+    if (!fileRail.hidden) {
+      fileList.innerHTML = "";
+      const filtered = files.filter((f) => !fileFilter || f.toLowerCase().includes(fileFilter));
+      for (const f of filtered) {
+        const lens = matchLensClient(lenses, f);
+        const iconSrc = lens && lens.icon ? `/lenses/${encodeURIComponent(lens.id)}/${lens.icon}` : "/ui/ngo/img/icon_desktop_text.png";
+        fileList.appendChild(
+          el("button", {
+            class: `om-file-item${f === activeFile ? " active" : ""}`,
+            type: "button",
+            title: f,
+            onClick: () => actions.selectFile(f),
+          }, [
+            el("img", { src: iconSrc, width: "16", height: "16", alt: "" }),
+            el("span", { text: f }),
+          ])
+        );
+      }
     }
 
-    // Mount active Stage Lens(es)
+    // Mount active reality / Quantum Curtain frames
     if (activeFile) {
-      const lens = matchLensClient(lenses, activeFile);
-      if (lens) {
-        const refA = { val: lastLoadedKeyA };
-        const refB = { val: lastLoadedKeyB };
-        if (raceHole) {
-          const cA = raceHole.candidates[0];
-          const cB = raceHole.candidates[1];
-          const isCurtain = curtainMode === "curtain";
-          frameB.hidden = !isCurtain;
-          handle.hidden = !isCurtain;
-          tagLeft.hidden = !isCurtain;
-          tagRight.hidden = !isCurtain;
-          viewport.style.setProperty("--wipe", `${wipePct}%`);
+      const lens = matchLensClient(lenses, activeFile) || { id: "fallback", entry: "view.html" };
+      const refA = { val: lastLoadedKeyA };
+      const refB = { val: lastLoadedKeyB };
+      if (raceHole) {
+        const cA = raceHole.candidates[0];
+        const cB = raceHole.candidates[1];
+        const isCurtain = curtainMode === "curtain";
+        frameB.hidden = !isCurtain;
+        handle.hidden = !isCurtain;
+        tagLeft.hidden = !isCurtain;
+        tagRight.hidden = !isCurtain;
+        viewport.style.setProperty("--wipe", `${wipePct}%`);
 
-          if (curtainMode === "b") {
-            loadIntoFrame(frameA, refA, pid, cB.worldId, raceHole.worldId, activeFile, lens);
-          } else {
-            loadIntoFrame(frameA, refA, pid, cA.worldId, raceHole.worldId, activeFile, lens);
-          }
-          if (isCurtain) {
-            loadIntoFrame(frameB, refB, pid, cB.worldId, raceHole.worldId, activeFile, lens);
-          }
+        if (curtainMode === "b") {
+          loadIntoFrame(frameA, refA, pid, cB.worldId, raceHole.worldId, activeFile, lens, true);
         } else {
-          frameB.hidden = true;
-          handle.hidden = true;
-          tagLeft.hidden = true;
-          tagRight.hidden = true;
-          const wid = app.previewWorldId || ks.headWorldId;
-          const wNode = ks.worlds && ks.worlds[wid];
-          const prevWid = wNode && wNode.parents && wNode.parents[0] ? wNode.parents[0] : null;
-          loadIntoFrame(frameA, refA, pid, wid, prevWid, activeFile, lens);
+          loadIntoFrame(frameA, refA, pid, cA.worldId, raceHole.worldId, activeFile, lens, isCurtain);
         }
-        lastLoadedKeyA = refA.val;
-        lastLoadedKeyB = refB.val;
+        if (isCurtain) {
+          loadIntoFrame(frameB, refB, pid, cB.worldId, raceHole.worldId, activeFile, lens, true);
+        }
+      } else {
+        frameB.hidden = true;
+        handle.hidden = true;
+        tagLeft.hidden = true;
+        tagRight.hidden = true;
+        const wid = app.previewWorldId || ks.headWorldId;
+        const wNode = ks.worlds && ks.worlds[wid];
+        const prevWid = wNode && wNode.parents && wNode.parents[0] ? wNode.parents[0] : null;
+        loadIntoFrame(frameA, refA, pid, wid, prevWid, activeFile, lens, false);
       }
+      lastLoadedKeyA = refA.val;
+      lastLoadedKeyB = refB.val;
     }
-
-    // Floating Stage Pixel Pins for active holes / perturbed rules anchored to this file
-    pinLayer.innerHTML = "";
-    const pinItems = [];
-    for (const h of Object.values(ks.holes || {})) {
-      if (h.state === "closed" || h.state === "dropped") continue;
-      const cls = h.candidates && h.candidates.length >= 2
-        ? "superposed"
-        : h.activeImpulses && h.activeImpulses.length > 0
-          ? "active"
-          : h.kind === "contradiction"
-            ? "problem"
-            : "active";
-      pinItems.push({ label: h.title.slice(0, 18), cls, onClick: () => actions.openSpaceNode("hole", h.id) });
-    }
-    for (const cid of ks.cellOrder || []) {
-      const c = ks.cells[cid];
-      if (!c || (c.status !== "live" && c.status !== "perturbed")) continue;
-      if (c.anchor && c.anchor.path && activeFile && c.anchor.path.replace(/\\/g, "/") === activeFile.replace(/\\/g, "/")) {
-        pinItems.push({
-          label: c.statement.slice(0, 18),
-          cls: c.status === "perturbed" ? "problem" : "proven",
-          onClick: () => actions.toggleRules(true),
-        });
-      }
-    }
-    pinItems.slice(0, 6).forEach((p) => {
-      pinLayer.appendChild(
-        el("button", {
-          class: `om-stage-pin ${p.cls}`,
-          type: "button",
-          onClick: p.onClick,
-        }, [
-          el("span", { class: "dot" }),
-          el("span", { text: p.label }),
-        ])
-      );
-    });
   }
 
   return {
@@ -381,6 +398,10 @@ export function mountStage(container, store, actions) {
     setCurtainMode(m) {
       curtainMode = m;
       render(store.get());
+    },
+    setWipe(pct) {
+      wipePct = Math.max(4, Math.min(96, Number(pct) || 50));
+      viewport.style.setProperty("--wipe", `${wipePct}%`);
     },
   };
 }

@@ -9,7 +9,7 @@
 </head>
 <body class="ngo ngo-cursors">
   <div id="app" class="om-root">
-    <!-- Top Chrome Bar (NGO Windose 20 style, clean Chinese labels, unselectable) -->
+    <!-- Minimal Windose 20 Chrome Framing the One-Way Glass -->
     <header class="om-topbar" id="topbar">
       <div class="om-top-left">
         <button class="ngo-btn om-proj-btn" id="btn-projects" type="button" aria-expanded="false">
@@ -17,25 +17,25 @@
           <span id="proj-title">AmeHarness</span>
           <span class="om-caret">▾</span>
         </button>
-        <span class="om-status-pill" id="status-pill" hidden></span>
+        <span class="om-heartbeat" id="status-pill" hidden></span>
       </div>
 
       <nav class="om-top-center" aria-label="主视图">
+        <button class="ngo-btn" id="btn-stage" type="button" aria-pressed="false" hidden>
+          <img src="/ui/ngo/img/icon_picture.png" width="16" height="16" alt="" />
+          <span>现场</span>
+        </button>
+        <button class="ngo-btn" id="btn-space" type="button" aria-pressed="false">
+          <img src="/ui/ngo/img/network.png" width="16" height="16" alt="" />
+          <span>深渊</span>
+        </button>
         <button class="ngo-btn" id="btn-chat" type="button" aria-pressed="true">
           <img src="/ui/ngo/img/jine.png" width="16" height="16" alt="" />
           <span>对话</span>
         </button>
-        <button class="ngo-btn" id="btn-stage" type="button" aria-pressed="false" hidden>
-          <img src="/ui/ngo/img/icon_picture.png" width="16" height="16" alt="" />
-          <span>预览</span>
-        </button>
-        <button class="ngo-btn" id="btn-space" type="button" aria-pressed="false">
-          <img src="/ui/ngo/img/network.png" width="16" height="16" alt="" />
-          <span>空间</span>
-        </button>
         <button class="ngo-btn" id="btn-rules" type="button" aria-pressed="false">
           <img src="/ui/ngo/img/bookmark.png" width="16" height="16" alt="" />
-          <span>规矩</span>
+          <span>印记</span>
           <span class="om-badge" id="rules-count" hidden>0</span>
         </button>
       </nav>
@@ -54,43 +54,43 @@
       </div>
       <div class="ngo-window-body om-pop-body">
         <div class="om-new-proj">
-          <input class="ngo-input" id="new-proj-title" type="text" placeholder="项目名称" />
+          <input class="ngo-input" id="new-proj-title" type="text" placeholder="名称" />
           <div class="om-new-proj-row">
-            <input class="ngo-input" id="new-proj-path" type="text" placeholder="文件夹路径" />
+            <input class="ngo-input" id="new-proj-path" type="text" placeholder="目录路径" />
             <button class="ngo-btn" id="btn-pick-dir" type="button">选目录</button>
           </div>
-          <button class="ngo-btn primary" id="btn-create-proj" type="button">新建项目</button>
+          <button class="ngo-btn primary" id="btn-create-proj" type="button">新建</button>
         </div>
         <div class="om-proj-list" id="proj-list"></div>
       </div>
     </div>
 
-    <!-- Main Morphological Workspace -->
+    <!-- Main Morphological Surface -->
     <main class="om-main" id="main-grid" data-layout="solo">
-      <!-- Left / Solo: JINE Conversation Surface -->
+      <!-- Left / Solo: One-Way Glass & Whisper Slot -->
       <section class="om-pane om-jine-pane" id="pane-jine"></section>
 
-      <!-- Center/Right: Reality-First Stage Lens Surface + Quantum Curtain -->
+      <!-- Reality-First Full-Bleed Stage + Quantum Curtain -->
       <section class="om-pane om-stage-pane" id="pane-stage" hidden></section>
 
-      <!-- Full/Split: Spatial Semantic Lattice Star-Map & World Scrubber -->
+      <!-- Obsidian Living Silicon Habitat (`深渊`) -->
       <section class="om-pane om-space-pane" id="pane-space" hidden></section>
     </main>
 
-    <!-- Rules & Decisions 2-Tab NGO Sticky Drawer (no close X button; toggled by top bar '规矩') -->
+    <!-- Distilled Crystal & Immune Membrane 2-Tab Sticky Drawer (no X button; toggled by top bar '印记') -->
     <aside class="om-rules-drawer ngo-window" id="drawer-rules" hidden>
       <div class="ngo-titlebar">
         <img src="/ui/ngo/img/bookmark.png" width="16" height="16" alt="" />
-        <span class="ngo-title">规矩与决定</span>
+        <span class="ngo-title">印记</span>
       </div>
       <div class="ngo-tabs" id="rules-tabs">
-        <button class="ngo-tab active" data-tab="axioms" type="button">规矩</button>
-        <button class="ngo-tab" data-tab="decisions" type="button">决定</button>
+        <button class="ngo-tab active" data-tab="axioms" type="button">晶体</button>
+        <button class="ngo-tab" data-tab="decisions" type="button">免疫膜</button>
       </div>
       <div class="ngo-window-body om-rules-body" id="rules-body"></div>
     </aside>
 
-    <!-- Confirm Permanent Delete Modal (requires typing project name) -->
+    <!-- Confirm Permanent Delete Modal -->
     <div class="om-scrim" id="modal-delete" hidden>
       <div class="ngo-window om-modal">
         <div class="ngo-titlebar">

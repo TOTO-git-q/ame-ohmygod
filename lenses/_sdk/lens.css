@@ -105,3 +105,8 @@ body {
 :root[data-chrome="compact"] .lt-seg .lt-btn { border-radius: 0; margin-left: 0; }
 :root[data-chrome="compact"] .lt-seg .lt-btn + .lt-btn { border-left-width: 0; }
 :root[data-chrome="compact"] .lt-msg { font-family: var(--hb-chrome-font, var(--hb-font)); }
+
+/* ---- bare chrome (stage:load.chrome = "bare"): zero lens toolbar, pure full-bleed reality for Quantum Curtain ---- */
+:root[data-chrome="bare"] .lt-bar { display: none !important; }
+:root[data-chrome="bare"] .dw-row { padding: 0 !important; }
+:root[data-chrome="bare"] .dw-stand { display: none !important; }

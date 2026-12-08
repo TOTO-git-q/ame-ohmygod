@@ -57,6 +57,8 @@ export async function ensureEpochAnchor(opts: {
   runsRootDir: string;
   repoRoot: string;
   onBindAnchor: (anchor: EpochAnchor) => void;
+  onRunDir?: (runDir: string) => void;
+  onRunDone?: (runDir: string) => void;
   nowMs?: number;
 }): Promise<EnsureAnchorResult> {
   const { state, species, harness, s01, s01Sha } = opts;
@@ -94,6 +96,7 @@ export async function ensureEpochAnchor(opts: {
     repoRoot: opts.repoRoot,
   });
 
+  opts.onRunDir?.(runDir);
   launchDetachedRun({
     runId,
     runDir,
@@ -108,6 +111,7 @@ export async function ensureEpochAnchor(opts: {
   });
 
   const meta = await attachRun(runDir).promise;
+  opts.onRunDone?.(runDir);
   if (meta.status !== "done") {
     // Graceful degradation: if anchor mint fails, caller falls back to stateless `new` mode
     return { anchor: null, minted: false };

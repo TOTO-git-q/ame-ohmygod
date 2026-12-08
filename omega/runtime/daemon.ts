@@ -591,6 +591,36 @@ export async function startOmegaDaemon(opts: DaemonOptions = {}): Promise<OmegaD
           return;
         }
 
+        if (method === "POST" && sub === "/fuse") {
+          const body = JSON.parse((await readBody(req)) || "{}") as {
+            holeId?: string;
+            baseWorldId?: string;
+            worldA?: string;
+            worldB?: string;
+            collapse?: boolean;
+          };
+          const hole = body.holeId ? st.holes[body.holeId] : undefined;
+          const baseWid = body.baseWorldId || hole?.worldId || st.headWorldId;
+          const worldA = body.worldA || hole?.candidates?.[0]?.worldId;
+          const worldB = body.worldB || hole?.candidates?.[1]?.worldId;
+          if (!baseWid || !worldA || !worldB) {
+            sendJson(res, 400, { error: "baseWorldId, worldA, and worldB are required" });
+            return;
+          }
+          const fused = store.fuse(baseWid, worldA, worldB);
+          if (!fused.ok || !fused.world) {
+            sendJson(res, 409, { ok: false, conflicts: fused.conflicts || [], detail: fused.detail || "merge conflict" });
+            return;
+          }
+          const ts = new Date().toISOString();
+          dispatch(pid, { type: "RECORD_WORLD", world: { ...fused.world, label: "融合" }, setHead: false, ts });
+          if (body.collapse !== false) {
+            dispatch(pid, { type: "HUMAN_COLLAPSE", holeId: body.holeId, worldId: fused.world.id, ts });
+          }
+          sendJson(res, 200, { ok: true, world: fused.world, state: states.get(pid) });
+          return;
+        }
+
         if (method === "POST" && sub === "/stop") {
           resonance.stopProject(pid);
           sendJson(res, 200, { ok: true, state: states.get(pid) });

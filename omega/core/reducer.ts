@@ -926,11 +926,11 @@ export function decide(state: KernelState, cmd: Command): DecideResult {
         };
         events.push({ kind: "SUPERPOSITION_CANDIDATE", holeId: hole.id, candidate, ts: cmd.ts });
 
-        if (hole.probes.length > 0) {
+        if (hole.probes.length > 0 && candidate.energy > 0) {
           effects.push({ type: "RUN_PROBES", holeId: hole.id, worldId: resultWorld, probes: hole.probes });
         } else if (hole.superposeCount <= 1) {
-          // Single-track hole with no probes closes cleanly and advances head
-          events.push({ kind: "HOLE_CLOSED", holeId: hole.id, worldId: resultWorld, reason: "done", ts: cmd.ts });
+          // Single-track hole with all probes proven (or no probes) closes cleanly and projects to disk!
+          events.push({ kind: "HOLE_CLOSED", holeId: hole.id, worldId: resultWorld, reason: hole.probes.length > 0 ? "probes_proven" : "done", ts: cmd.ts });
           if (resultWorld !== state.headWorldId && state.worlds[resultWorld]) {
             events.push({ kind: "WORLD_COLLAPSED", worldId: resultWorld, actor: imp.speciesId, ts: cmd.ts });
             effects.push({ type: "PROJECT_WORLD_TO_DISK", worldId: resultWorld });
@@ -952,6 +952,21 @@ export function decide(state: KernelState, cmd: Command): DecideResult {
           }
         } else {
           // Superposition race: wait until all active impulses settle or enough candidates exist
+          if (cmd.summary) {
+            events.push({
+              kind: "UTTERANCE_ADDED",
+              utterance: {
+                id: deterministicId("u", `cand:${imp.id}`),
+                from: imp.speciesId,
+                text: cmd.summary,
+                holeId: hole.id,
+                worldId: resultWorld,
+                kind: "conclusion",
+                createdAt: cmd.ts,
+              },
+              ts: cmd.ts,
+            });
+          }
           const remaining = hole.activeImpulses.filter((id) => id !== imp.id).length;
           const totalCandidates = hole.candidates.length + 1;
           if (remaining === 0 && totalCandidates >= hole.superposeCount) {

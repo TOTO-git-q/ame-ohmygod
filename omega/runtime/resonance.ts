@@ -39,7 +39,7 @@ import { projectManifold } from "../lattice/projector.ts";
 import type { WorldStore } from "../reality/worldstore.ts";
 import { ensureEpochAnchor, launchLeafImpulse } from "./anchors.ts";
 import { loadSpeciesRegistry, type HarnessConfig, type NormalizedStreamEvent } from "./drivers.ts";
-import type { McpGateway } from "./mcp.ts";
+import { LEAF_MCP_TOOLS, type McpGateway } from "./mcp.ts";
 import { stopDetachedRun } from "./shim.ts";
 
 export interface RuntimeConfig {
@@ -213,6 +213,14 @@ export class ResonanceEngine {
         }
       }
     }
+    // Also kill any in-flight anchor mints tracked for this project
+    const prefix = `${projectId}:anchor:`;
+    for (const [k, rd] of [...this.activeRunDirs.entries()]) {
+      if (k.startsWith(prefix)) {
+        stopDetachedRun(rd);
+        this.activeRunDirs.delete(k);
+      }
+    }
     this.host.dispatch(projectId, { type: "HUMAN_STOP_ALL", ts: new Date().toISOString() });
   }
 
@@ -278,6 +286,7 @@ export class ResonanceEngine {
 
     // 1. Ensure warm pristine Epoch Anchor (physical KV-cache anchor)
     const manifold = projectManifold(state);
+    const anchorTrackKey = `${projectId}:anchor:${impulseId}`;
     const ensured = await ensureEpochAnchor({
       state,
       species,
@@ -287,6 +296,8 @@ export class ResonanceEngine {
       cwd: sandboxDir,
       runsRootDir: runsRoot,
       repoRoot: this.host.repoRoot,
+      onRunDir: (rd) => { this.activeRunDirs.set(anchorTrackKey, rd); },
+      onRunDone: () => { this.activeRunDirs.delete(anchorTrackKey); },
       onBindAnchor: (anchor) => {
         this.host.dispatch(projectId, {
           type: "BIND_ANCHOR",
@@ -295,6 +306,10 @@ export class ResonanceEngine {
         });
       },
     });
+    if (this.stopped.has(projectId)) {
+      ws.removeSandbox(sandboxDir);
+      return;
+    }
 
     // 2. Compile unclipped focal aperture
     const latestState = this.host.getState(projectId) ?? state;
@@ -340,8 +355,9 @@ export class ResonanceEngine {
         cwd: sandboxDir,
         runDir,
         repoRoot: this.host.repoRoot,
-        mcpToken,
-        mcpUrlBase: this.host.mcpBaseUrl(),
+        mcp: mcpToken
+          ? { urlBase: this.host.mcpBaseUrl(), token: mcpToken, tools: [...LEAF_MCP_TOOLS] }
+          : undefined,
         timeoutSec: rt.impulseTimeoutSec,
         onEvent: (ev) => this.host.onLiveStream(projectId, impulseId, holeId, species.id, ev),
       });

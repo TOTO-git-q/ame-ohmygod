@@ -289,6 +289,11 @@ async function runAsDetachedWorker(specPath: string): Promise<void> {
       if (ev.handle) meta.handle = ev.handle;
       if (ev.text) textBuf = ev.text;
       if (typeof ev.costUsd === "number") meta.usage.costUsd = ev.costUsd;
+      // Disposable-leaf physics: once the turn emits its final `result`, close stdin
+      // so `--input-format stream-json` CLIs (claude / agy) exit cleanly instead of waiting forever!
+      if (spec.liveInput && !child.stdin.writableEnded) {
+        try { child.stdin.end(); } catch { /* ignore */ }
+      }
     }
     if (ev.ev === "usage") {
       if (ev.inputTokens !== undefined) meta.usage.inputTokens = ev.inputTokens;

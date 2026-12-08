@@ -1,5 +1,5 @@
 /**
- * AME-Ω Reality-First Morphological Workbench Controller (`ui/main.js`).
+ * AME-Ω One-Way Glass Workbench Controller (`ui/main.js`).
  */
 
 import { api, DeltaSocket } from "./net.js";
@@ -21,7 +21,7 @@ const store = createStore({
   previewWorldId: null,
   pendingAnchors: [],
   liveStreams: {},
-  // Morphological view toggles
+  // Morphological surfaces
   showChat: true,
   showStage: false,
   showSpace: false,
@@ -65,14 +65,25 @@ const socket = new DeltaSocket((msg) => {
     scheduleRefresh(msg.projectId);
   } else if (msg.type === "stream" && msg.projectId === cur.projectId) {
     const ev = msg.ev || {};
-    if (ev.ev === "text" && ev.text) {
+    if ((ev.ev === "delta" || ev.ev === "text") && ev.text) {
       store.set((s) => {
-        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "" };
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "" };
         return {
           ...s,
           liveStreams: {
             ...s.liveStreams,
-            [msg.impulseId]: { speciesId: msg.speciesId, text: prev.text + ev.text },
+            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, text: prev.text + ev.text },
+          },
+        };
+      });
+    } else if (ev.ev === "tool" && ev.name) {
+      store.set((s) => {
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "" };
+        return {
+          ...s,
+          liveStreams: {
+            ...s.liveStreams,
+            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: ev.target ? `${ev.name} ${ev.target}` : ev.name },
           },
         };
       });
@@ -111,8 +122,7 @@ async function loadProjects() {
   if (want) {
     await loadProjectState(want);
   } else {
-    // Auto-create a clean solo workspace if completely empty so user lands straight in JINE
-    const created = await api("POST", "/api/projects", { title: "新对话" });
+    const created = await api("POST", "/api/projects", { title: "新空间" });
     await loadProjects();
     if (created.project) await loadProjectState(created.project.projectId);
   }
@@ -136,7 +146,6 @@ async function loadProjectState(pid) {
     lenses,
     speciesStats: res.speciesStats || prev.speciesStats,
     activeFile,
-    // Auto-open Stage when project has real artifacts (and stay clean Solo when empty!)
     showStage: isSameProject ? (prev.showStage || (hasArtifacts && !prev.showSpace && prev.files.length === 0)) : hasArtifacts,
     showSpace: isSameProject ? prev.showSpace : false,
   });
@@ -170,17 +179,32 @@ const actions = {
     store.set({ previewWorldId: null });
     await loadProjectState(pid);
   },
+  async fuseWorlds(holeId, baseWorldId, worldA, worldB) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    try {
+      await api("POST", `/api/projects/${encodeURIComponent(pid)}/fuse`, {
+        holeId,
+        baseWorldId,
+        worldA,
+        worldB,
+        collapse: true,
+      });
+      store.set({ previewWorldId: null });
+      await loadProjectState(pid);
+    } catch {
+      // If clean 3-way merge conflicts on same lines, let the silicon beast resolve it autonomously
+      await api("POST", `/api/projects/${encodeURIComponent(pid)}/say`, {
+        text: `将方案 ${worldA.slice(0, 6)} 与 ${worldB.slice(0, 6)} 的最强部分融合为一个无冲突现实`,
+      });
+      await loadProjectState(pid);
+    }
+  },
   async branchWorld(worldId) {
     const pid = store.get().projectId;
     if (!pid) return;
     await api("POST", `/api/projects/${encodeURIComponent(pid)}/branch`, { worldId });
     store.set({ previewWorldId: null });
-    await loadProjectState(pid);
-  },
-  async compactEpoch() {
-    const pid = store.get().projectId;
-    if (!pid) return;
-    await api("POST", `/api/projects/${encodeURIComponent(pid)}/compact`, {});
     await loadProjectState(pid);
   },
   selectFile(f) {
@@ -223,7 +247,6 @@ btnProjects.addEventListener("click", () => {
 
 btnChat.addEventListener("click", () => {
   store.set((s) => {
-    // Keep at least one main surface visible
     const nextChat = !s.showChat;
     if (!nextChat && !s.showStage && !s.showSpace) return s;
     return { ...s, showChat: nextChat };
@@ -266,19 +289,19 @@ btnCarry.addEventListener("click", async () => {
 
 $("btn-pick-dir").addEventListener("click", async () => {
   if (window.hbShell && window.hbShell.pickDirectory) {
-    const picked = await window.hbShell.pickDirectory({ title: "选择项目文件夹" });
+    const picked = await window.hbShell.pickDirectory({ title: "选择文件夹" });
     if (picked) {
       $("new-proj-path").value = picked;
       if (!$("new-proj-title").value.trim()) {
         const parts = picked.replace(/[\\/]+$/, "").split(/[\\/]/);
-        $("new-proj-title").value = parts[parts.length - 1] || "新项目";
+        $("new-proj-title").value = parts[parts.length - 1] || "新空间";
       }
     }
   }
 });
 
 $("btn-create-proj").addEventListener("click", async () => {
-  const title = $("new-proj-title").value.trim() || "新项目";
+  const title = $("new-proj-title").value.trim() || "新空间";
   const workspacePath = $("new-proj-path").value.trim();
   const res = await api("POST", "/api/projects", { title, workspacePath: workspacePath || undefined });
   $("new-proj-title").value = "";
@@ -322,14 +345,14 @@ function renderAll(app) {
   btnSpace.setAttribute("aria-pressed", app.showSpace ? "true" : "false");
   btnRules.setAttribute("aria-pressed", app.showRules ? "true" : "false");
 
-  // Active axioms count badge
+  // Distilled crystal count badge
   const liveAxioms = ks
     ? (ks.cellOrder || []).map((id) => ks.cells[id]).filter((c) => c && c.kind === "axiom" && (c.status === "live" || c.status === "perturbed")).length
     : 0;
   rulesCount.hidden = liveAxioms === 0;
   rulesCount.textContent = String(liveAxioms);
 
-  // Running / Hold indicator
+  // Heartbeat indicator (pure visual pulse, no engineer chatter)
   const runningImp = ks ? Object.values(ks.impulses || {}).filter((i) => i.status === "running").length : 0;
   const openHoles = ks ? Object.values(ks.holes || {}).filter((h) => h.state === "open").length : 0;
   btnStop.hidden = runningImp === 0;
@@ -337,12 +360,12 @@ function renderAll(app) {
 
   if (runningImp > 0) {
     statusPill.hidden = false;
-    statusPill.className = "om-status-pill live";
-    statusPill.textContent = `进行中 · ${runningImp}`;
+    statusPill.className = "om-heartbeat live";
+    statusPill.title = `${runningImp}`;
   } else if (ks && ks.heldByHuman) {
     statusPill.hidden = false;
-    statusPill.className = "om-status-pill";
-    statusPill.textContent = "已暂停";
+    statusPill.className = "om-heartbeat held";
+    statusPill.title = "已停";
   } else {
     statusPill.hidden = true;
   }
@@ -361,7 +384,6 @@ function renderAll(app) {
   paneStage.hidden = !(layout === "split" || layout === "stage");
   paneSpace.hidden = !(layout === "space" || layout === "space-split");
 
-  // Project list inside popover
   if (app.showProjects) {
     const list = $("proj-list");
     list.innerHTML = "";
@@ -376,7 +398,7 @@ function renderAll(app) {
               loadProjectState(p.id);
             },
           }, [
-            el("div", { class: "om-proj-row-name", text: p.status === "archived" ? `${p.title}（已归档）` : p.title }),
+            el("div", { class: "om-proj-row-name", text: p.status === "archived" ? `${p.title}（归档）` : p.title }),
             el("div", { class: "om-proj-row-sub", text: p.workspacePath }),
           ]),
           el("div", { class: "om-proj-row-acts" }, [
@@ -410,7 +432,6 @@ function renderAll(app) {
     }
   }
 
-  // Delete modal
   modalDelete.hidden = !app.deleteTarget;
 
   jineView.render(app);
@@ -421,7 +442,6 @@ function renderAll(app) {
 
 store.subscribe(renderAll);
 
-// Headless selftest & shot-suite hook (only active under Electron --hb-headless)
 if (window.hbShell && window.hbShell.headless) {
   window.__OMEGA_TEST = {
     store,
