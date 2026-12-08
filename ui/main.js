@@ -1,390 +1,443 @@
-// AmeHarness workbench · boot + layout. One window chrome (our title bar under the native caption buttons),
-// one first-level view read left to right: 沟通 → 编排拓扑 → 舞台, tied together by real wires. The three columns can
-// be resized with the two purple splitters (remembered per machine); the stage can fold into a narrow dock on the
-// right, or widen to take most of the board.
-import { h, fill, seatColor, icon, rafThrottle, clamp, IN_FLIGHT } from './util.js';
-import { Store } from './store.js';
-import { Api } from './api.js';
-import { initChat } from './chat.js';
-import { initTopo } from './topo.js';
-import { initStage } from './stage.js';
-import { initWires } from './wires.js';
-import { initWindows, menu, findWin, onWinChange, toggleWindow, closeAll } from './windows.js';
-import { tip } from './tip.js';
-import { kv } from './seatviz.js';
-import { toast } from './toast.js';
-import { modelDisplay } from './modelpicker.js';
-import * as W from './wins.js';
-import { initInspector } from './inspector.js';
-import { stateGroups } from './words.js';
-import { initNotify } from './notify.js';
+/**
+ * AME-Ω Reality-First Morphological Workbench Controller (`ui/main.js`).
+ */
 
-const params = new URLSearchParams(location.search);
-window.__HB_ERRORS = [];
-window.addEventListener('error', (e) => window.__HB_ERRORS.push(String(e.message)));
+import { api, DeltaSocket } from "./net.js";
+import { createStore, el, pickDefaultArtifact } from "./rx.js";
+import { mountJine } from "./jine.js";
+import { mountStage } from "./stage.js";
+import { mountSpace } from "./space.js";
+import { mountRules } from "./rules.js";
 
-async function pickSession() {
-  if (params.get('session')) return params.get('session');
-  const api = new Api(null);
-  const list = await api.sessions().catch(() => []);
-  const active = list.filter((s) => s.status !== 'archived');
-  const pick = (active.length ? active : list).slice().sort((a, b) => String(b.last_ts || b.created || '').localeCompare(String(a.last_ts || a.created || '')))[0];
-  return pick ? pick.id : null;
+const store = createStore({
+  projects: [],
+  projectId: null,
+  kernel: null,
+  files: [],
+  lenses: [],
+  species: [],
+  speciesStats: [],
+  activeFile: null,
+  previewWorldId: null,
+  pendingAnchors: [],
+  liveStreams: {},
+  // Morphological view toggles
+  showChat: true,
+  showStage: false,
+  showSpace: false,
+  showRules: false,
+  showProjects: false,
+  deleteTarget: null,
+});
+
+const $ = (id) => document.getElementById(id);
+
+const paneJine = $("pane-jine");
+const paneStage = $("pane-stage");
+const paneSpace = $("pane-space");
+const mainGrid = $("main-grid");
+const drawerRules = $("drawer-rules");
+const popProjects = $("pop-projects");
+const modalDelete = $("modal-delete");
+
+const btnProjects = $("btn-projects");
+const projTitle = $("proj-title");
+const statusPill = $("status-pill");
+const btnChat = $("btn-chat");
+const btnStage = $("btn-stage");
+const btnSpace = $("btn-space");
+const btnRules = $("btn-rules");
+const rulesCount = $("rules-count");
+const btnStop = $("btn-stop");
+const btnCarry = $("btn-carry");
+
+let refreshTimer = null;
+function scheduleRefresh(pid) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    if (store.get().projectId === pid) loadProjectState(pid);
+  }, 40);
 }
 
-async function boot() {
-  const app = document.getElementById('app');
-  const ui = {
-    openWindow: (name, origin, opts) => ui.store && W.open(name, ui.store, ui, origin, opts),
-    openProviders: (providerId, origin) => toggleWindow('providers', () => ui.openWindow('providers', origin || null, { providerId })),
-  };
-  initWindows(document.getElementById('windows'));
-  initInspector(document.getElementById('inspector'), ui);
-  const titlebar = buildTitlebar(ui);
-  const board = h('main#board.empty');
-  const loading = h('div.no-session', h('div.ngo-box.ns-card',
-    h('div.win-loading-msg', h('span.typing', h('i'), h('i'), h('i')), h('span', '正在加载工作台…'))));
-  fill(app, titlebar.el, board);
-  fill(board, loading);
-
-  const sid = await pickSession();
-  const store = new Store(sid, params);
-  ui.store = store;
-  const switchSession = store.switchSession.bind(store);
-  if (!sid) {
-    // no session at all: click to open the cabinet (create session / choose storage drive)
-    const emptyBox = h('div.no-session',
-      h('div.ngo-box.ns-card',
-        h('img', { src: '/ui/img/folderopen.png', width: 64, height: 64, alt: '' }),
-        h('div.ns-title', '还没有协作会话'),
-        h('button.ngo-btn.primary.lg', { onclick: () => toggleWindow('newsession', () => ui.openWindow('newsession', emptyBox)) }, '+ 新建会话'),
-        h('button.ngo-btn', { onclick: () => toggleWindow('sessions', () => ui.openWindow('sessions', emptyBox)) }, icon('folderopen', 16), '会话')));
-    fill(board, emptyBox);
-    titlebar.paint(null);
-    const api = store.api, quotas = store.quotas;
-    api.adapters().then((ads) => { if (!Object.keys(store.adapters).length) store.adapters = ads; });
-    api.kitIndex().catch(() => null).then((index) => { store._kitIndex ??= index; });
-    api.quotas(false).catch(() => null).then((rows) => { if (Array.isArray(rows) && store.quotas === quotas) store.quotas = rows; });
-    api.hubInfo({ drives: false }).catch(() => null).then((info) => { store._hubInfo ??= info; });
-    let mounting = false;
-    store.switchSession = async (newSid) => {
-      if (!newSid || mounting) return false;
-      mounting = true;
-      closeAll();
-      delete window.__HB_READY;
-      fill(board, loading);
-      try {
-        // The normal store switch updates the URL and boots the session with the warmed caches.
-        if (!await mountWorkspace(newSid)) return false;
-        delete store.switchSession;
-        return true;
-      } finally { mounting = false; }
-    };
-    window.__HB_READY = { ok: true, lens: null, step: null, error: null, empty: true };
-    return;
-  }
-
-  await mountWorkspace(sid);
-
-  async function mountWorkspace(targetSid) {
-    try {
-      if (targetSid === store.sid) await store.boot();
-      else await switchSession(targetSid);
-    } catch (e) {
-      fill(board, h('div.no-session.ngo-box', icon('warning', 32), h('span', String(e.message || e))));
-      window.__HB_READY = { ok: false, error: String(e.message || e) };
-      return false;
+const socket = new DeltaSocket((msg) => {
+  const cur = store.get();
+  if (msg.type === "delta" && msg.projectId === cur.projectId) {
+    scheduleRefresh(msg.projectId);
+  } else if (msg.type === "stream" && msg.projectId === cur.projectId) {
+    const ev = msg.ev || {};
+    if (ev.ev === "text" && ev.text) {
+      store.set((s) => {
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "" };
+        return {
+          ...s,
+          liveStreams: {
+            ...s.liveStreams,
+            [msg.impulseId]: { speciesId: msg.speciesId, text: prev.text + ev.text },
+          },
+        };
+      });
+    } else if (ev.ev === "result" || ev.ev === "error") {
+      store.set((s) => {
+        const next = { ...s.liveStreams };
+        delete next[msg.impulseId];
+        return { ...s, liveStreams: next };
+      });
+      scheduleRefresh(msg.projectId);
     }
-
-    const chatCol = h('section#chat.col');
-    const topoCol = h('section#topo.col');
-    const stageCol = h('section#stage.col');
-    const split1 = h('div.col-splitter', { dataset: { k: '0' }, role: 'separator', 'aria-orientation': 'vertical' });
-    const split2 = h('div.col-splitter', { dataset: { k: '1' }, role: 'separator', 'aria-orientation': 'vertical' });
-    board.classList.remove('empty');
-    fill(board, chatCol, split1, topoCol, split2, stageCol);
-
-    /* ---------------------------------------------------------------- ui surface shared by modules */
-    Object.assign(ui, {
-      wires: () => {},
-      openSeat: (id, origin, tab) => W.openSeatWin(store, ui, id, origin, tab),
-      // a file anchor clicked anywhere opens on the stage — unfolding the stage first when it is folded away
-      openRef: (ref) => { if (ui.layout?.collapsed) ui.layout.setCollapsed(false); ui.stage?.openRef(ref); },
-      openBrowser: (opts = {}) => { ui.layout?.setCollapsed(false); ui.stage?.openBrowser?.(opts); },
-      setRecipient: (id) => ui.chat?.setRecipient(id),
-      pickSeat: (anchor, cb, cur) => menu(anchor, store.seats.map((s) => ({
-        node: h('span.menu-seat', h('i.dot', { style: { background: seatColor(s.id) } }),
-          h('span.ms-main', h('span.ms-name', s.label || s.id), h('small.ms-sub', modelDisplay(store.adapters, s.harness, s.model, s.effort)))),
-        on: s.id === cur, act: () => cb(s.id) }))),
-      stopTurn: async (seat, turn) => {
-        try { await store.api.stop(seat, turn || null); toast(`已请求停止 ${store.label(seat)}`, 'ok', 2200); }
-        catch (e) { toast(`停止失败：${e.message}`, 'bad'); }
-      },
-      menu,
-      flashEntry: (seq) => {
-        const el = document.querySelector(`.badge[data-seq="${seq}"], .sticky[data-seq="${seq}"]`);
-        if (el) { el.scrollIntoView({ block: 'nearest' }); el.classList.remove('ngo-shake'); void el.offsetWidth; el.classList.add('ngo-shake'); }
-        else ui.openWindow('ledger', null, { seq });
-      },
-      stageAnchor: (anchor, w) => ui.stage?.anchorHover(anchor, w),
-      stageHint: (seat) => ui.stage?.hint(seat),
-      stageReady: () => maybeReady(),
-      stageModeChanged: () => { titlebar.paint(store); ui.wires(); },
-    });
-
-    let readySet = false;
-    function maybeReady() {
-      if (readySet) return;
-      const st = window.__HB_STAGE_READY;
-      if (!st) return;
-      readySet = true;
-      setTimeout(() => { ui.wires(); window.__HB_READY = { ...st, session: store.sid, caps: { ...store.api.caps } }; }, 250);
-    }
-
-    ui.layout = initLayout(board, [split1, split2], ui, store);
-    initChat(chatCol, store, ui);
-    initNotify(store);
-    initTopo(topoCol, store, ui);
-    ui.stage = initStage(stageCol, store, ui);
-    const draw = initWires(board, store, ui);
-    ui.wires = rafThrottle(draw);
-    ui.layout.onChange(() => { titlebar.paint(store); ui.wires(); });
-    ui.layout.sync();
-    titlebar.paint(store);
-    store.on('state', () => { ui.layout.sync(); titlebar.paint(store); ui.wires(); });
-    store.on('steps', () => { ui.layout.sync(); });
-    // the wires read no live data; a live event only matters to them when a turn starts or ends (nodes and the rail can
-    // move then). Redrawing them on every streamed chunk re-measured the whole page each frame (2026-11-30: 84% CPU)
-    let liveTurns = '';
-    let liveBlocked = -1;
-    store.on('live', () => {
-      const sig = [...store.live.values()].map((L) => L.id + ':' + L.status).join(',');
-      if (sig !== liveTurns) { liveTurns = sig; ui.wires(); }
-      const blk = store.blockedCount?.() ?? 0;
-      if (blk !== liveBlocked) { liveBlocked = blk; titlebar.paint(store); }
-      titlebar.paintStop(store);
-    });
-    store.on('targets', () => { ui.layout.sync(); titlebar.paint(store); });
-    store.on('sessions', () => titlebar.paint(store));
-    store.on('browser', () => titlebar.paint(store));
-    store.on('v2', () => titlebar.paint(store));
-    store.on('session-switched', () => {
-      document.body.classList.toggle('archived', store.archived);
-      ui.layout.sync();
-      titlebar.paint(store);
-      ui.wires();
-    });
-    store.on('conn', (c) => document.body.classList.toggle('offline', !c));
-    document.body.classList.toggle('archived', store.archived);
-    store.on('state', () => document.body.classList.toggle('archived', store.archived));
-
-    // deep links: seat=<id> win=<name> inspect=<turn>
-    setTimeout(() => {
-      if (params.get('seat') && store.seat(params.get('seat'))) ui.openSeat(params.get('seat'), document.querySelector(`.node[data-seat="${CSS.escape(params.get('seat'))}"]`), params.get('tab'));
-      if (params.get('win')) ui.openWindow(params.get('win'), null, {});
-      if (params.get('inspect')) ui.inspectTurn?.(params.get('inspect'), 'prompt');
-    }, 60);
-
-    maybeReady();
-    // Test hooks for the shell's own automated runs (drive scripts). Not left on the window otherwise: the object
-    // holds the API client, and whatever is shown on the stage can reach this window.
-    if (window.hbShell?.headless) window.__HB = { store, ui };
-    return true;
   }
-}
+});
 
-/* ---------------------------------------------------------------- column widths + stage fold / wide */
-// Widths are shares of the board (CSS variables on #board); the stage takes what is left. Folded, the stage is a
-// 34px dock and 沟通 / 拓扑 share the rest. A person's choice is kept in localStorage; with none the stage is open.
-const LAYOUT_KEY = 'hb.layout.v2';
-const DEF = { chat: 30, topo: 27, chatC: 54 };
-function initLayout(board, splitters, ui, store) {
-  let pref = null;
-  try { pref = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); } catch { pref = null; }
-  const L = { chat: DEF.chat, topo: DEF.topo, chatC: DEF.chatC, stagePref: null, topoPref: null, wide: false, ...(pref && typeof pref === 'object' ? pref : {}) };
-  const subs = new Set();
-  const hasArtifacts = () => (store?.targets || []).length > 0 || (store?.topology?.artifacts || []).length > 0
-    || (store?.steps || []).some((s) => !s.baseline && (s.files || []).length > 0);
-  const hasWorkers = () => (store?.seats || []).length > 1;
-  const isCollapsed = () => (L.stagePref === 'closed' ? true : L.stagePref === 'open' ? false : !hasArtifacts());
-  const isTopoHidden = () => (hasWorkers() ? false : L.topoPref === 'open' ? false : true);
-  const save = () => { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(L)); } catch { /* private mode */ } };
-  function apply() {
-    const collapsed = isCollapsed();
-    const topoHidden = isTopoHidden();
-    const solo = !hasWorkers() && collapsed && topoHidden;
-    board.style.setProperty('--col-chat', L.chat + '%');
-    board.style.setProperty('--col-topo', L.topo + '%');
-    board.style.setProperty('--col-chat-c', L.chatC + '%');
-    board.classList.toggle('stage-collapsed', collapsed);
-    board.classList.toggle('stage-wide', !collapsed && !!L.wide);
-    board.classList.toggle('topo-hidden', topoHidden);
-    board.classList.toggle('solo-chat', solo);
-  }
-  // subscribers hear of it at once (a hidden window may hold animation frames back); the wires redraw on their frame
-  const changed = () => { apply(); save(); for (const fn of subs) { try { fn(api); } catch (e) { console.warn('[layout]', e); } } ui.wires(); };
-  splitters.forEach((sp) => {
-    const k = Number(sp.dataset.k);
-    tip(sp, () => h('div.tip-text', '拖动调整列宽，双击还原'), { delay: 600 });
-    sp.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      sp.setPointerCapture(e.pointerId);
-      board.classList.add('col-dragging');
-      const B = board.getBoundingClientRect();
-      const mv = (ev) => {
-        const x = ((ev.clientX - B.left) / B.width) * 100;
-        if (L.wide) L.wide = false;
-        if (isCollapsed() || isTopoHidden()) L.chatC = clamp(Math.round(x * 10) / 10, 26, 74);
-        else if (k === 0) L.chat = clamp(Math.round(x * 10) / 10, 18, Math.min(52, 100 - L.topo - 22));
-        else {
-          const chatPx = document.getElementById('chat').getBoundingClientRect().width;
-          const chatPct = (chatPx / B.width) * 100;
-          L.topo = clamp(Math.round((x - chatPct) * 10) / 10, 16, Math.min(48, 100 - chatPct - 22));
-        }
-        apply();
-        ui.wires();
-      };
-      const up = () => {
-        sp.removeEventListener('pointermove', mv); sp.removeEventListener('pointerup', up); sp.removeEventListener('pointercancel', up);
-        board.classList.remove('col-dragging');
-        changed();
-      };
-      sp.addEventListener('pointermove', mv); sp.addEventListener('pointerup', up); sp.addEventListener('pointercancel', up);
-    });
-    sp.addEventListener('dblclick', () => {
-      if (isCollapsed() || isTopoHidden()) L.chatC = DEF.chatC; else { L.chat = DEF.chat; L.topo = DEF.topo; }
-      changed();
-    });
+async function loadProjects() {
+  const [projRes, spRes, lensRes] = await Promise.all([
+    api("GET", "/api/projects"),
+    api("GET", "/api/species"),
+    api("GET", "/api/lenses"),
+  ]);
+  const projects = projRes.projects || [];
+  store.set({
+    projects,
+    species: spRes.species || [],
+    speciesStats: spRes.stats || [],
+    lenses: lensRes.lenses || [],
   });
-  const api = {
-    get collapsed() { return isCollapsed(); },
-    get topoHidden() { return isTopoHidden(); },
-    get hasWorkers() { return hasWorkers(); },
-    get wide() { return !isCollapsed() && !!L.wide; },
-    setCollapsed(on) { L.stagePref = on ? 'closed' : 'open'; changed(); },
-    setTopoHidden(on) { L.topoPref = on ? 'closed' : 'open'; changed(); },
-    setWide(on) { L.wide = !!on; if (on) L.stagePref = 'open'; changed(); },
-    toggle() { api.setCollapsed(!isCollapsed()); },
-    toggleTopo() { api.setTopoHidden(!isTopoHidden()); },
-    autoOpenStage() { if (L.stagePref === 'closed') return; L.stagePref = 'open'; changed(); },
-    sync() { apply(); for (const fn of subs) { try { fn(api); } catch (e) { console.warn('[layout]', e); } } ui.wires(); },
-    onChange(fn) { subs.add(fn); return () => subs.delete(fn); },
-    reset() { Object.assign(L, DEF, { stagePref: null, topoPref: null, wide: false }); changed(); },
-  };
-  apply();
-  return api;
+
+  const urlPid = new URLSearchParams(location.search).get("project");
+  const want = urlPid && projects.some((p) => p.id === urlPid)
+    ? urlPid
+    : store.get().projectId && projects.some((p) => p.id === store.get().projectId)
+      ? store.get().projectId
+      : (projects.find((p) => p.status !== "archived") || projects[0])?.id || null;
+
+  if (want) {
+    await loadProjectState(want);
+  } else {
+    // Auto-create a clean solo workspace if completely empty so user lands straight in JINE
+    const created = await api("POST", "/api/projects", { title: "新对话" });
+    await loadProjects();
+    if (created.project) await loadProjectState(created.project.projectId);
+  }
 }
 
-/* ---------------------------------------------------------------- the one title bar */
-function buildTitlebar(ui) {
-  const sessBtn = h('button.tb-session', icon('folder', 16), h('span.tb-title'), h('span.tb-caret', '▾'));
-  const openN = h('i.tb-open.tb-open-n', { hidden: true });
-  const pinsN = h('span.tb-count', { hidden: true });
-  const ledgerBtn = h('button.tb-btn.tb-ledger', icon('bookmark', 16), h('span.tb-l', '共识'), pinsN, openN);
-  const apprLabel = h('span.tb-l', '总览');
-  const blkN = h('span.tb-count.blocked', { hidden: true });
-  const apprBtn = h('button.tb-btn.tb-approvals', { hidden: true }, icon('bell', 16), apprLabel, blkN);
-  const stopAll = h('button.tb-btn.tb-stop-all', { hidden: true }, h('i.sq'), h('span.tb-l', '全部停止'));
-  const topoBtn = h('button.tb-btn.topo-toggle-btn', { hidden: true }, h('span.tb-l', '协作'));
-  const apiBtn = h('button.tb-btn.api-keys-btn', icon('lock', 16), h('span.tb-l', 'API'));
-  const browserDot = h('i.br-dot', { hidden: true });
-  const browserBtn = h('button.tb-btn.browser-toggle-btn', { hidden: true }, browserDot, h('span.tb-l', '浏览器'));
-  const stageCount = h('span.tb-count', { hidden: true });
-  const stageBtn = h('button.tb-btn.stage-toggle-btn', { hidden: true }, h('span.tb-l', '预览'), stageCount);
-  const right = h('div.tb-right', apprBtn, ledgerBtn, stopAll, topoBtn, apiBtn, browserBtn, stageBtn);
-  const el = h('header#titlebar', sessBtn, h('div.tb-drag'), right);
-  sessBtn.onclick = () => toggleWindow('sessions', () => ui.openWindow('sessions', sessBtn));
-  ledgerBtn.onclick = () => toggleWindow('pins', () => ui.openWindow('pins', ledgerBtn));
-  apprBtn.onclick = () => toggleWindow('approvals', () => ui.openWindow('approvals', apprBtn));
-  apiBtn.onclick = () => toggleWindow('providers', () => ui.openWindow('providers', apiBtn));
-  tip(apiBtn, () => h('div.tip-text', '配置 Gemini / Claude / OpenAI 及自定义 API 密钥'));
-  const paintWindows = () => {
-    for (const [btn, id] of [[sessBtn, 'sessions'], [ledgerBtn, 'pins'], [apprBtn, 'approvals'], [apiBtn, 'providers']]) {
-      const active = !!findWin(id);
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    }
-  };
-  onWinChange(paintWindows);
-  paintWindows();
-  tip(sessBtn, () => { const s = ui.store?.session; return s ? kv([['会话', s.title || s.id], ['id', s.id], ['工作区', s.cwd], ['状态', s.status === 'archived' ? '已归档' : '进行中']], '会话') : h('div.tip-text', '会话'); });
-  tip(ledgerBtn, () => {
-    const { pins = [], worklog = [] } = ui.store?.state || {};
-    // one line per state word of the `words` policy (words.js), consensus first, then decisions
-    const lines = (kind, rows, prefix) => stateGroups(ui.store, kind)
-      .map(([word, states]) => [prefix + word, rows.filter((row) => states.includes(row.state)).length])
-      .filter(([, n]) => n);
-    return kv([...lines('pin', pins, '共识 · '), ...lines('worklog', worklog, '决策 · ')], '共识');
+async function loadProjectState(pid) {
+  const res = await api("GET", `/api/projects/${encodeURIComponent(pid)}/state`);
+  const files = res.files || [];
+  const lenses = res.lenses || store.get().lenses || [];
+  const prev = store.get();
+  const isSameProject = prev.projectId === pid;
+  const hasArtifacts = files.length > 0;
+  const activeFile = prev.activeFile && files.includes(prev.activeFile)
+    ? prev.activeFile
+    : pickDefaultArtifact(files, lenses);
+
+  store.set({
+    projectId: pid,
+    kernel: res.state,
+    files,
+    lenses,
+    speciesStats: res.speciesStats || prev.speciesStats,
+    activeFile,
+    // Auto-open Stage when project has real artifacts (and stay clean Solo when empty!)
+    showStage: isSameProject ? (prev.showStage || (hasArtifacts && !prev.showSpace && prev.files.length === 0)) : hasArtifacts,
+    showSpace: isSameProject ? prev.showSpace : false,
   });
-  tip(stopAll, () => h('div.tip-text', '停止本会话里所有正在运行的回合'));
-  tip(apprBtn, () => {
-    const blocked = ui.store?.blockedCount?.() ?? 0;
-    return kv([['受阻项', blocked]], '调度与运行总览');
+  socket.connect(pid);
+}
+
+const actions = {
+  async say(payload) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    store.set({ pendingAnchors: [] });
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/say`, payload);
+    await loadProjectState(pid);
+  },
+  async pinRule({ statement, anchor }) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/pin`, { statement, anchor });
+    await loadProjectState(pid);
+  },
+  async retireCell(cellId) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/retire-cell`, { cellId });
+    await loadProjectState(pid);
+  },
+  async collapseWorld(holeId, worldId) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/collapse`, { holeId, worldId });
+    store.set({ previewWorldId: null });
+    await loadProjectState(pid);
+  },
+  async branchWorld(worldId) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/branch`, { worldId });
+    store.set({ previewWorldId: null });
+    await loadProjectState(pid);
+  },
+  async compactEpoch() {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/compact`, {});
+    await loadProjectState(pid);
+  },
+  selectFile(f) {
+    store.set({ activeFile: f });
+  },
+  jumpToFile(f) {
+    store.set({ activeFile: f, showStage: true, showSpace: false });
+  },
+  previewWorld(wid) {
+    store.set({ previewWorldId: wid });
+  },
+  previewWorldAndStage(wid) {
+    store.set({ previewWorldId: wid, showStage: true, showSpace: false });
+  },
+  addAnchor(anchor) {
+    store.set((s) => ({ ...s, pendingAnchors: [...s.pendingAnchors, anchor], showChat: true }));
+  },
+  removeAnchor(idx) {
+    store.set((s) => ({ ...s, pendingAnchors: s.pendingAnchors.filter((_, i) => i !== idx) }));
+  },
+  toggleRules(open) {
+    store.set((s) => ({ ...s, showRules: typeof open === "boolean" ? open : !s.showRules }));
+  },
+  openSpaceNode(kind, id) {
+    store.set({ showSpace: true, showStage: false });
+    spaceView.focus(kind, id);
+  },
+};
+
+const jineView = mountJine(paneJine, store, actions);
+const stageView = mountStage(paneStage, store, actions);
+const spaceView = mountSpace(paneSpace, store, actions);
+const rulesView = mountRules($("rules-body"), $("rules-tabs"), store, actions);
+
+/* ----------------------------------------------------------- Top Bar Controls */
+
+btnProjects.addEventListener("click", () => {
+  store.set((s) => ({ ...s, showProjects: !s.showProjects, showRules: false }));
+});
+
+btnChat.addEventListener("click", () => {
+  store.set((s) => {
+    // Keep at least one main surface visible
+    const nextChat = !s.showChat;
+    if (!nextChat && !s.showStage && !s.showSpace) return s;
+    return { ...s, showChat: nextChat };
   });
-  stopAll.onclick = async () => {
-    const store = ui.store;
-    if (!store?.api?.stopAll) return;
-    stopAll.disabled = true;
-    try { const r = await store.api.stopAll(false); toast(`已停止 ${(r?.stopped || []).length} 个回合`, 'ok', 2600); await store.refreshState?.(); }
-    catch (e) { toast(`全部停止失败：${e.message}`, 'bad'); }
-    stopAll.disabled = false;
-  };
-  topoBtn.onclick = () => ui.layout?.toggleTopo();
-  browserBtn.onclick = () => {
-    if (!ui.layout.collapsed && ui.stage?.mode === 'browser') ui.layout.setCollapsed(true);
-    else ui.openBrowser();
-  };
-  tip(browserBtn, () => h('div.tip-text', '打开右侧内嵌浏览器（登录、切换标签页与实时观看）'));
-  stageBtn.onclick = () => ui.layout?.toggle();
-  const busy = (store) => (store?.state?.turns || []).some((t) => IN_FLIGHT.has(t.status)) || [...(store?.live?.values?.() || [])].some((L) => IN_FLIGHT.has(L.status));
-  function paintStop(store) { stopAll.hidden = !store?.state || !!store.archived || !busy(store); }
-  function paint(store) {
-    const s = store?.session;
-    document.title = `${s ? s.title || s.id : 'AmeHarness'} · AmeHarness`;
-    sessBtn.querySelector('.tb-title').textContent = s ? s.title || s.id : '未打开会话';
-    sessBtn.classList.toggle('archived', !!store?.archived);
-    const blocked = store?.blockedCount?.() ?? 0;
-    apprBtn.hidden = !store?.state;
-    blkN.hidden = blocked === 0;
-    if (blocked > 0) blkN.textContent = String(blocked);
-    const pins = store?.state?.pins || [];
-    const n = pins.filter((p) => p.state === 'active').length;
-    ledgerBtn.hidden = !store?.state;
-    pinsN.hidden = !n;
-    pinsN.textContent = String(n);
-    openN.hidden = true;
-    ledgerBtn.classList.toggle('has-open', false);
-    paintStop(store);
-    const lay = ui.layout;
-    const browserActive = !!lay && !lay.collapsed && ui.stage?.mode === 'browser';
-    browserBtn.hidden = !lay;
-    browserBtn.classList.toggle('active', browserActive);
-    browserBtn.setAttribute('aria-pressed', String(browserActive));
-    const browser = store?.browser;
-    const browserRunning = (browser?.instances || []).some((i) => i.status === 'running');
-    const browserWarn = browserRunning && (browser.takeover_active || (browser.bindings || []).some((b) =>
-      b.takeover_active || b.needs_reconciliation || b.auth_or_captcha_needed ||
-      ['needs_reconciliation', 'auth_or_captcha_needed'].includes(b.submission_state)));
-    browserDot.hidden = !browserRunning;
-    browserDot.classList.toggle('ok', browserRunning && !browserWarn);
-    browserDot.classList.toggle('warn', !!browserWarn);
-    topoBtn.hidden = !store?.state || !lay || lay.hasWorkers;
-    if (lay && !topoBtn.hidden) {
-      topoBtn.classList.toggle('active', !lay.topoHidden);
-      topoBtn.setAttribute('aria-pressed', String(!lay.topoHidden));
-    }
-    stageBtn.hidden = !store?.state || !lay;
-    if (lay) {
-      const arts = (store?.targets || []).length || (store?.topology?.artifacts || []).length;
-      stageBtn.classList.toggle('collapsed', lay.collapsed);
-      stageBtn.classList.toggle('active', !lay.collapsed);
-      stageBtn.setAttribute('aria-pressed', String(!lay.collapsed));
-      stageCount.hidden = !(lay.collapsed && arts);
-      if (lay.collapsed && arts) stageCount.textContent = String(arts);
+});
+
+btnStage.addEventListener("click", () => {
+  store.set((s) => {
+    const next = !s.showStage;
+    return { ...s, showStage: next, showSpace: next ? false : s.showSpace, showChat: next ? s.showChat : true };
+  });
+});
+
+btnSpace.addEventListener("click", () => {
+  store.set((s) => {
+    const next = !s.showSpace;
+    return { ...s, showSpace: next, showStage: next ? false : s.showStage };
+  });
+});
+
+btnRules.addEventListener("click", () => {
+  store.set((s) => ({ ...s, showRules: !s.showRules, showProjects: false }));
+});
+
+btnStop.addEventListener("click", async () => {
+  const pid = store.get().projectId;
+  if (!pid) return;
+  await api("POST", `/api/projects/${encodeURIComponent(pid)}/stop`, {});
+  await loadProjectState(pid);
+});
+
+btnCarry.addEventListener("click", async () => {
+  const pid = store.get().projectId;
+  if (!pid) return;
+  await api("POST", `/api/projects/${encodeURIComponent(pid)}/carry-on`, {});
+  await loadProjectState(pid);
+});
+
+/* ----------------------------------------------------------- Project Popover */
+
+$("btn-pick-dir").addEventListener("click", async () => {
+  if (window.hbShell && window.hbShell.pickDirectory) {
+    const picked = await window.hbShell.pickDirectory({ title: "选择项目文件夹" });
+    if (picked) {
+      $("new-proj-path").value = picked;
+      if (!$("new-proj-title").value.trim()) {
+        const parts = picked.replace(/[\\/]+$/, "").split(/[\\/]/);
+        $("new-proj-title").value = parts[parts.length - 1] || "新项目";
+      }
     }
   }
-  return { el, paint, paintStop };
+});
+
+$("btn-create-proj").addEventListener("click", async () => {
+  const title = $("new-proj-title").value.trim() || "新项目";
+  const workspacePath = $("new-proj-path").value.trim();
+  const res = await api("POST", "/api/projects", { title, workspacePath: workspacePath || undefined });
+  $("new-proj-title").value = "";
+  $("new-proj-path").value = "";
+  store.set({ showProjects: false });
+  await loadProjects();
+  if (res.project) await loadProjectState(res.project.projectId);
+});
+
+/* ----------------------------------------------------------- Delete Modal */
+
+$("del-input").addEventListener("input", () => {
+  const t = store.get().deleteTarget;
+  $("del-confirm").disabled = !t || $("del-input").value.trim() !== t.title;
+});
+$("del-cancel").addEventListener("click", () => {
+  store.set({ deleteTarget: null });
+});
+$("del-confirm").addEventListener("click", async () => {
+  const t = store.get().deleteTarget;
+  if (!t) return;
+  await api("DELETE", `/api/projects/${encodeURIComponent(t.id)}?confirm=${encodeURIComponent(t.title)}`);
+  store.set({ deleteTarget: null, projectId: null });
+  await loadProjects();
+});
+
+/* ----------------------------------------------------------- Master Render */
+
+function renderAll(app) {
+  const ks = app.kernel;
+  const hasArtifacts = (app.files || []).length > 0;
+
+  projTitle.textContent = ks ? ks.title : "AmeHarness";
+  btnProjects.setAttribute("aria-expanded", app.showProjects ? "true" : "false");
+  popProjects.hidden = !app.showProjects;
+  drawerRules.hidden = !app.showRules;
+
+  btnStage.hidden = !hasArtifacts;
+  btnChat.setAttribute("aria-pressed", app.showChat ? "true" : "false");
+  btnStage.setAttribute("aria-pressed", app.showStage ? "true" : "false");
+  btnSpace.setAttribute("aria-pressed", app.showSpace ? "true" : "false");
+  btnRules.setAttribute("aria-pressed", app.showRules ? "true" : "false");
+
+  // Active axioms count badge
+  const liveAxioms = ks
+    ? (ks.cellOrder || []).map((id) => ks.cells[id]).filter((c) => c && c.kind === "axiom" && (c.status === "live" || c.status === "perturbed")).length
+    : 0;
+  rulesCount.hidden = liveAxioms === 0;
+  rulesCount.textContent = String(liveAxioms);
+
+  // Running / Hold indicator
+  const runningImp = ks ? Object.values(ks.impulses || {}).filter((i) => i.status === "running").length : 0;
+  const openHoles = ks ? Object.values(ks.holes || {}).filter((h) => h.state === "open").length : 0;
+  btnStop.hidden = runningImp === 0;
+  btnCarry.hidden = !(ks && ks.heldByHuman && openHoles > 0);
+
+  if (runningImp > 0) {
+    statusPill.hidden = false;
+    statusPill.className = "om-status-pill live";
+    statusPill.textContent = `进行中 · ${runningImp}`;
+  } else if (ks && ks.heldByHuman) {
+    statusPill.hidden = false;
+    statusPill.className = "om-status-pill";
+    statusPill.textContent = "已暂停";
+  } else {
+    statusPill.hidden = true;
+  }
+
+  // Morphological layout calculation
+  let layout = "solo";
+  if (app.showSpace) {
+    layout = app.showChat ? "space-split" : "space";
+  } else if (app.showStage && hasArtifacts) {
+    layout = app.showChat ? "split" : "stage";
+  } else {
+    layout = "solo";
+  }
+  mainGrid.dataset.layout = layout;
+  paneJine.hidden = layout === "stage" || layout === "space";
+  paneStage.hidden = !(layout === "split" || layout === "stage");
+  paneSpace.hidden = !(layout === "space" || layout === "space-split");
+
+  // Project list inside popover
+  if (app.showProjects) {
+    const list = $("proj-list");
+    list.innerHTML = "";
+    for (const p of app.projects || []) {
+      const isCur = p.id === app.projectId;
+      list.appendChild(
+        el("div", { class: `om-proj-row${isCur ? " active" : ""}` }, [
+          el("div", {
+            class: "om-proj-row-meta",
+            onClick: () => {
+              store.set({ showProjects: false });
+              loadProjectState(p.id);
+            },
+          }, [
+            el("div", { class: "om-proj-row-name", text: p.status === "archived" ? `${p.title}（已归档）` : p.title }),
+            el("div", { class: "om-proj-row-sub", text: p.workspacePath }),
+          ]),
+          el("div", { class: "om-proj-row-acts" }, [
+            el("button", {
+              class: "ngo-btn",
+              type: "button",
+              text: p.status === "archived" ? "恢复" : "归档",
+              onClick: async (ev) => {
+                ev.stopPropagation();
+                await api("POST", `/api/projects/${encodeURIComponent(p.id)}/archive`, {
+                  status: p.status === "archived" ? "active" : "archived",
+                });
+                await loadProjects();
+              },
+            }),
+            el("button", {
+              class: "ngo-btn danger",
+              type: "button",
+              text: "删除",
+              onClick: (ev) => {
+                ev.stopPropagation();
+                $("del-prompt").textContent = `输入「${p.title}」以永久删除`;
+                $("del-input").value = "";
+                $("del-confirm").disabled = true;
+                store.set({ deleteTarget: p, showProjects: false });
+              },
+            }),
+          ]),
+        ])
+      );
+    }
+  }
+
+  // Delete modal
+  modalDelete.hidden = !app.deleteTarget;
+
+  jineView.render(app);
+  if (!paneStage.hidden) stageView.render(app);
+  if (!paneSpace.hidden) spaceView.render(app);
+  if (!drawerRules.hidden) rulesView.render(app);
 }
 
-boot().catch((e) => { console.warn(e); window.__HB_READY = { ok: false, error: String(e && e.message || e) }; });
+store.subscribe(renderAll);
+
+// Headless selftest & shot-suite hook (only active under Electron --hb-headless)
+if (window.hbShell && window.hbShell.headless) {
+  window.__OMEGA_TEST = {
+    store,
+    stageView,
+    spaceView,
+    loadProjectState,
+    setView(opts) {
+      store.set(opts);
+    },
+  };
+}
+
+loadProjects()
+  .then(() => {
+    window.__OMEGA_READY = true;
+  })
+  .catch((err) => {
+    console.error("[omega-ui] boot failed:", err);
+  });

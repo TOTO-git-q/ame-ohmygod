@@ -1,51 +1,46 @@
-# AmeHarness
+# AmeHarness (AME-Ω v3)
 
-> 内核的行为以 [KERNEL_SPEC.md](KERNEL_SPEC.md) 为准，代码地图见 [README_KERNEL.md](README_KERNEL.md)。
+> Burn chronological chat logs to ash. Co-inhabit a living, half-life stratified Semantic Lattice with radial KV-Cache forking, a Silicon Immune Membrane, a Shadow-Git Reality Multiverse, and a Reality-First Stage Workbench.
 
-多 Harness 协作黑板 + 插件化实时舞台。一个 Meta-Harness：顶层会话（对话、Pins、Worklog、产物快照史）归它所有，
-`claude` / `codex` / `agy` 的原生会话只是挂在席位名下、可生可灭的租约句柄。契约见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+## Architecture
 
-## 启动
+1. **Half-Life Stratified Semantic Lattice (`omega/lattice/`)**
+   - `S0` (Bedrock skeleton), `S1` (Epoch-frozen crystallized reality — 100% bit-identical SHA-256 mid-epoch), `S2` (Append-only topological delta ring), and `S3` (Unclipped focal aperture).
+   - **0-LLM Deterministic LSM Compaction** folds surviving `S2` cells into `S1'` and garbage-collects dead tombstones in `<5ms` with zero summary loss.
 
-| 想做什么 | 命令 |
-|---|---|
-| 打开工作台（便携版） | 解压后双击 `AmeHarness.exe`。所用 CLI 须已安装并登录。数据目录默认为 `<home>/.gemini/harness_hub`，可在应用内修改。 |
-| 先看演示（独立的 `.demo_hub`，首次自动播种编排总台） | `.\start.ps1 -Demo [-Scene docx]` |
-| 只起内核，用浏览器看 | `python board.py serve`，打开它打印的 URL |
-| 命令行操作黑板 | `python board.py init|say|run|stop|carry-on|order|standing|seat|step|restore|preview|watch …`（见 [README_KERNEL.md](README_KERNEL.md)） |
+2. **Radial Disposable-Leaf KV-Cache Forking (`omega/runtime/anchors.ts`, `shim.ts`, `drivers.ts`)**
+   - Lazy-mints 1 pristine `EpochAnchor` per `(vendor, species, epoch)` holding only `S0+S1`.
+   - Every impulse forks directly off that anchor (`claude --resume {anchor} --fork-session`, `codex exec fork {anchor}`) receiving only `S2+S3`. Linear chat transcripts are garbage-collected; only verified Reality patches and atomic Lattice mutations persist.
+   - Crash-only detached OS shims survive daemon restarts with exact-PID process tree cleanup.
 
-演示会话由脚本演员 `demo/actor.py` 驱动（不调用模型），但走的是真实内核管线：真实回合、真实文件改动、真实快照与插件渲染。
+3. **Silicon Immune Membrane (`omega/core/reducer.ts`, `omega/runtime/mcp.ts`)**
+   - Human utterances and wishes land in the outer Semipermeable Membrane (`[MEMBRANE]`) — never welded directly into `S0/S1` bedrock.
+   - Silicon minds freely distill pure intent & taste (`membrane_distill(absorb)`), counter-prove flawed technical guesses by building superior reality branches (`membrane_distill(challenge)`), or shed low-dimensional chatter (`membrane_distill(shed)`).
+   - Zero fabricated affinity weights, zero Bayesian magic formulas, zero retry nannies, zero arbitrary context scissors.
 
-打包：`python tools/build_release.py`
+4. **Shadow-Git WorldStore & Unified Sensory Cortex (`omega/reality/`, `omega/cortex/`)**
+   - Bare shadow object store (`HUB/projects/<id>/worlds.git`) unifies plain folders (zero `.git` pollution!) and Git repos with instant sandbox materialization, in-object-store 3-way `git merge-tree` fusion, and direct HTTP serving of any historical or candidate world.
+   - All 8 Stage Lenses (`lenses/*`: Web, DOCX, XLSX, PPTX, 3D WebGL, Image/PDF/Code, Video, Fallback) run inside a reusable Electron 33 offscreen Optical Cortex capturing PNGs, red-glow pixel-diff heatmaps, and DOM/console metrics, memoized in SQLite `3.51.3` WAL CAS (`proofs_cas`).
 
-## 目录
+5. **Reality-First Spatial NGO Workbench (`ui/` + `app/`)**
+   - Clean Chinese Windose 20 / NGO interface (`对话` · `预览` · `空间` · `规矩`), zero sci-fi button jargon, zero tutorial cards.
+   - **Quantum Curtain Superposition** (`方案 A | 方案 B | 拉帘对比 | 用方案 A | 用方案 B`) for draggable live comparison of competing realities.
+   - Interactive **Semantic Lattice Star-Map (`空间`)** with visible outer Membrane halo and bottom **Reality World Tree Time-Travel Scrubber** (`从此分叉`).
 
-| 路径 | 内容 |
-|---|---|
-| `board.py` · `hub_server.py` | 内核 + CLI；HTTP/SSE 薄门面（纯标准库） |
-| `kit/` | 可编辑的文本与数据：`harnesses.md` 全员特征档案、`convention.md` 协作约定、`adapters.json` harness 适配表 |
-| `ui/` · `app/` | 工作台：沟通 → 编排拓扑 → 舞台 一张流向图（纯静态）；Electron 壳、`--shot`、自测（见 [README_UI.md](README_UI.md)） |
-| `lenses/` | 舞台插件：六个内置 + `fallback`；`_sdk` 协议封装；`_dev` 独立调试宿主与验收（见 [lenses/README.md](lenses/README.md)） |
-| `samples/` | 真实样本（docx / xlsx / pptx / 3D / 网页 / 图表 / PDF）及确定性生成脚本 |
-| `demo/` | 演示播种（只走公开接口）：`seed.py` + 脚本演员 `actor.py` |
-| `tests/` | 内核与接口的 pytest（假 harness，不调真 CLI） |
+## Quick Start
 
-## 验证
+```powershell
+# Run desktop app (Electron 33 + Node 24 native TypeScript daemon)
+.\start.ps1
 
+# Run full verification suite (Core, Lattice, Radial KV, Optical Cortex, E2E Superposition + Membrane)
+npm test
+
+# Run headless Electron 33 UI verification
+npm run ui:selftest
+
+# Migrate legacy v2 harness.db into omega.db
+npm run import-v2 -- --from <path\to\harness.db>
 ```
-python -m pytest tests -q -p no:cacheprovider                 # 内核 + HTTP/SSE
-C:\dev\electron33\electron.exe lenses/_dev/verify.js          # 六个插件：真文件渲染、热刷新、差异、真实点击批注、截图
-node app/shots.mjs                                            # 工作台全部验收截图（真内核 + 播种 + 离屏 Electron）
-C:\dev\electron33\electron.exe . -- --selftest              # 工作台 × 真内核：发话/流式/决策/排队/分叉/插件热加载/归档/销毁
-C:\dev\electron33\electron.exe . -- --shot <orchestra|web|docx|xlsx|pptx|three|media> <out.png> [--drive <name>]   # 端到端真截图
-```
 
-所有测试与截图都用临时 `HARNESS_HUB_DIR`，不碰真实数据目录。清理进程一律按精确 PID。
-
-## 新增一个舞台插件
-
-在 `lenses/<id>/`（或运行中的 `HUB/lenses/<id>/`）放 `lens.json` + `view.html`，工作台无需刷新即热加载。写法见 [lenses/README.md](lenses/README.md)。
-
-## 新增一种 harness
-
-在 `kit/adapters.json`（或 `HUB/adapters.json`）加一条 JSON。输出是纯文本或已有流方言时不用写代码。
+> Legacy v2 is permanently archived on git tag `archive/v2-final`.

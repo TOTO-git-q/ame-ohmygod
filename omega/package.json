@@ -1,0 +1,6 @@
+{
+  "name": "ameharness-omega",
+  "version": "3.0.0-alpha.1",
+  "private": true,
+  "type": "module"
+}

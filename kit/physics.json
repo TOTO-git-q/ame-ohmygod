@@ -1,0 +1,51 @@
+{
+  "_doc": "Physical runtime & clean Chinese UI vocabulary for AME-Omega. Zero magic scoring weights, zero retry nannies, zero arbitrary context caps.",
+  "runtime": {
+    "probeTimeoutSec": 180,
+    "impulseTimeoutSec": 1800,
+    "opticalEnabled": true
+  },
+  "words": {
+    "holeState": {
+      "open": "待处理",
+      "excited": "进行中",
+      "superposed": "多方案推进中",
+      "awaiting_human": "等你挑方案",
+      "closed": "已完成",
+      "dropped": "已放弃"
+    },
+    "holeKind": {
+      "unspecified": "待明确",
+      "unbuilt": "待实现",
+      "unverified": "待验看",
+      "contradiction": "有问题",
+      "aesthetic": "看画面",
+      "superposition": "多方案"
+    },
+    "cellKind": {
+      "axiom": "规矩",
+      "decision": "决定",
+      "fact": "事实",
+      "perceptual": "画面测得",
+      "falsification": "查出问题"
+    },
+    "cellStatus": {
+      "live": "生效",
+      "perturbed": "需复核",
+      "superseded": "已更新",
+      "falsified": "已推翻",
+      "retired": "已撤"
+    },
+    "nav": {
+      "chat": "对话",
+      "space": "空间",
+      "rules": "规矩",
+      "stop": "停",
+      "carryOn": "继续",
+      "compare": "拉帘对比",
+      "pickThis": "就用这个",
+      "branchHere": "从此分叉",
+      "pinRule": "钉成规矩"
+    }
+  }
+}

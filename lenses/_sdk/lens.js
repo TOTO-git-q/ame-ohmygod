@@ -15,6 +15,87 @@
   var annotations = [];
   var loadSeq = 0;
   var stateTimer = null;
+  var capturedErrors = [];
+  var lastRenderInfo = null;
+
+  function pushErr(msg) {
+    var text = String(msg || '').trim();
+    if (!text) return;
+    if (capturedErrors.length < 40) capturedErrors.push(text.slice(0, 500));
+  }
+  window.addEventListener('error', function (ev) {
+    pushErr((ev && ev.message) || (ev && ev.error && ev.error.message) || 'window error');
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var r = ev && ev.reason;
+    pushErr('unhandledrejection: ' + ((r && r.message) || String(r)));
+  });
+  var origConsoleError = console.error;
+  console.error = function () {
+    try {
+      var parts = [];
+      for (var i = 0; i < arguments.length; i++) parts.push(typeof arguments[i] === 'string' ? arguments[i] : String(arguments[i]));
+      pushErr(parts.join(' '));
+    } catch (e) {}
+    return origConsoleError.apply(console, arguments);
+  };
+
+  function collectInspectMetrics() {
+    var doc = document;
+    var win = window;
+    var nestedErrors = [];
+    // If this lens wraps an inner same-origin artifact iframe (e.g. desktop-web), inspect it directly
+    var innerFrame = document.querySelector('iframe');
+    if (innerFrame) {
+      try {
+        if (innerFrame.contentDocument && innerFrame.contentDocument.documentElement) {
+          doc = innerFrame.contentDocument;
+          win = innerFrame.contentWindow || window;
+        }
+      } catch (e) { /* cross-origin iframe, fall back to lens document */ }
+    }
+    var de = doc.documentElement;
+    var body = doc.body;
+    var vw = win.innerWidth || (de ? de.clientWidth : 0);
+    var vh = win.innerHeight || (de ? de.clientHeight : 0);
+    var sw = de ? Math.max(de.scrollWidth || 0, body ? body.scrollWidth || 0 : 0) : 0;
+    var sh = de ? Math.max(de.scrollHeight || 0, body ? body.scrollHeight || 0 : 0) : 0;
+    var textLen = body ? (body.innerText || body.textContent || '').replace(/\s+/g, '').length : 0;
+    var canvases = doc.querySelectorAll ? doc.querySelectorAll('canvas') : [];
+    var nonBlankCanvas = 0;
+    for (var i = 0; i < canvases.length; i++) {
+      var c = canvases[i];
+      if ((c.width || 0) > 0 && (c.height || 0) > 0 && c.getBoundingClientRect().width > 0) nonBlankCanvas++;
+    }
+    var imgs = doc.querySelectorAll ? doc.querySelectorAll('img') : [];
+    var brokenImages = 0;
+    for (var j = 0; j < imgs.length; j++) {
+      if (imgs[j].complete && imgs[j].naturalWidth === 0) brokenImages++;
+    }
+    var interactive = doc.querySelectorAll
+      ? doc.querySelectorAll('button,a,input,select,textarea,canvas,svg,table,video').length
+      : 0;
+    return {
+      lensId: LENS,
+      url: current && current.target ? current.target.url : location.href,
+      errors: capturedErrors.concat(nestedErrors),
+      viewport: {
+        width: vw,
+        height: vh,
+        scrollWidth: sw,
+        scrollHeight: sh,
+        overflowX: sw > vw + 2,
+        overflowY: sh > vh + 2,
+      },
+      textLength: textLen,
+      canvasCount: canvases.length,
+      nonBlankCanvasCount: nonBlankCanvas,
+      imgCount: imgs.length,
+      brokenImages: brokenImages,
+      interactiveCount: interactive,
+      renderInfo: lastRenderInfo,
+    };
+  }
 
   function post(type, payload) {
     var msg = { hb: 1, type: type, lens: LENS };
@@ -99,10 +180,13 @@
       applyTheme(m);
       var mine = ++loadSeq;
       var stepN = m.step ? m.step.n : null;
+      capturedErrors = [];
+      lastRenderInfo = null;
       Promise.all(emit('load', m)).then(function (infos) {
         if (mine !== loadSeq) return; // a newer load superseded this one
         barTips();
-        post('stage:rendered', { ok: true, step: stepN, info: infos.filter(Boolean)[0] || null });
+        lastRenderInfo = infos.filter(Boolean)[0] || null;
+        post('stage:rendered', { ok: true, step: stepN, info: lastRenderInfo });
       }, function (err) {
         if (mine !== loadSeq) return;
         console.error('[lens ' + LENS + '] render failed', err);
@@ -117,6 +201,8 @@
       emit('mode', mode);
     } else if (m.type === 'stage:focus') {
       emit('focus', m);
+    } else if (m.type === 'stage:inspect') {
+      post('stage:inspected', { reqId: m.reqId || null, metrics: collectInspectMetrics() });
     }
   });
 

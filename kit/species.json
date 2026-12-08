@@ -1,0 +1,206 @@
+{
+  "_doc": "Physical harness & model registry for AME-Omega. Contains ONLY real CLI/provider capabilities — zero fabricated weights, zero stop-loss nannies, zero arbitrary context scissors. HUB/species.json deep-merges over this file.",
+  "harnesses": {
+    "claude": {
+      "vendor": "Anthropic",
+      "label": "Claude Code",
+      "parser": "claude-stream",
+      "canFork": true,
+      "liveInput": true,
+      "supportsMcp": true,
+      "cacheTtlSec": 3600,
+      "handleMode": "uuid",
+      "clearEnv": ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT"],
+      "exe": [
+        ["%APPDATA%/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"],
+        ["claude.exe"],
+        ["claude"]
+      ],
+      "stdinJson": { "type": "user", "message": { "role": "user", "content": "{prompt}" } },
+      "mcp": {
+        "file": {
+          "path": "mcp.json",
+          "content": { "mcpServers": { "ame": { "type": "http", "url": "{mcp_url}" } } }
+        },
+        "permission": "mcp__ame__{tool}",
+        "args": [["--mcp-config", "{mcp_file}"]]
+      },
+      "access": {
+        "read": [
+          "--setting-sources", "", "--strict-mcp-config",
+          "--permission-mode", "dontAsk", "--permission-prompts", "none",
+          "--tools", "Read,Glob,Grep,WebSearch,WebFetch",
+          "--allowedTools", "Read,Glob,Grep,WebSearch,WebFetch{mcp_allowed}"
+        ],
+        "write": [
+          "--setting-sources", "", "--strict-mcp-config",
+          "--permission-mode", "acceptEdits", "--permission-prompts", "none",
+          "--allowedTools", "Read,Write,Edit,Glob,Grep,Bash,PowerShell,WebSearch,WebFetch{mcp_allowed}"
+        ]
+      },
+      "anchor": [
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+        "--verbose", "--include-partial-messages",
+        ["--model", "{model}"], ["--effort", "low"],
+        "--setting-sources", "", "--strict-mcp-config",
+        "--permission-mode", "dontAsk", "--permission-prompts", "none",
+        "--tools", "", "--session-id", "{leaf}"
+      ],
+      "new": [
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+        "--verbose", "--include-partial-messages",
+        ["--model", "{model}"], ["--effort", "{effort}"],
+        ["--add-dir", "{image_dir}"],
+        "{access_args}", "{mcp_args}", "--session-id", "{leaf}"
+      ],
+      "fork": [
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+        "--verbose", "--include-partial-messages",
+        ["--model", "{model}"], ["--effort", "{effort}"],
+        ["--add-dir", "{image_dir}"],
+        "{access_args}", "{mcp_args}",
+        "--resume", "{anchor}", "--fork-session", "--session-id", "{leaf}"
+      ]
+    },
+    "codex": {
+      "vendor": "OpenAI",
+      "label": "Codex CLI",
+      "parser": "codex-jsonl",
+      "canFork": true,
+      "liveInput": false,
+      "supportsMcp": true,
+      "cacheTtlSec": 3600,
+      "handleMode": "stream",
+      "clearEnv": [],
+      "exe": [
+        ["node", "%APPDATA%/npm/node_modules/@openai/codex/bin/codex.js"],
+        ["codex.exe"],
+        ["codex"]
+      ],
+      "mcp": {
+        "env": { "AME_MCP_TOKEN": "{mcp_token}" },
+        "args": [
+          ["-c", "mcp_servers.ame.url=\"{mcp_url_base}\""],
+          ["-c", "mcp_servers.ame.bearer_token_env_var=\"AME_MCP_TOKEN\""],
+          ["-c", "mcp_servers.ame.default_tools_approval_mode=\"approve\""]
+        ]
+      },
+      "access": {
+        "read": ["-s", "read-only", "--ignore-user-config"],
+        "write": ["-s", "workspace-write", "--ignore-user-config"]
+      },
+      "anchor": [
+        "exec", ["-m", "{model}"], "-c", "model_reasoning_effort=low",
+        "-c", "approval_policy=never", "-c", "windows.sandbox=unelevated",
+        "-s", "read-only", "-C", "{cwd}", "--skip-git-repo-check", "--json", "--ignore-user-config", "-"
+      ],
+      "new": [
+        "exec", ["-m", "{model}"], ["-c", "model_reasoning_effort={effort}"],
+        "-c", "approval_policy=never", "-c", "windows.sandbox=unelevated",
+        "{access_args}", "-C", "{cwd}", ["-i", "{image}"],
+        "--skip-git-repo-check", "--json", "{mcp_args}", "-"
+      ],
+      "fork": [
+        "exec", "{access_args}", "-C", "{cwd}",
+        "fork", "{anchor}",
+        ["-m", "{model}"], ["-c", "model_reasoning_effort={effort}"],
+        "-c", "approval_policy=never", "-c", "windows.sandbox=unelevated",
+        ["-i", "{image}"], "--skip-git-repo-check", "--json", "{mcp_args}", "-"
+      ]
+    },
+    "agy": {
+      "vendor": "Google",
+      "label": "Antigravity (AGY)",
+      "parser": "agy-stream",
+      "canFork": false,
+      "liveInput": true,
+      "supportsMcp": true,
+      "cacheTtlSec": null,
+      "handleMode": "stream",
+      "clearEnv": [],
+      "exe": [
+        ["%LOCALAPPDATA%/agy/bin/agy.exe"],
+        ["agy.exe"],
+        ["agy"]
+      ],
+      "stdinJson": { "event": "user", "message": { "content": "{prompt}" } },
+      "mcp": {
+        "home": "{seat_home}",
+        "file": {
+          "path": "{seat_home}/.gemini/config/mcp_config.json",
+          "content": { "mcpServers": { "ame": { "serverUrl": "{mcp_url}" } } }
+        },
+        "env": { "USERPROFILE": "{seat_home}", "HOME": "{seat_home}" },
+        "permission": "mcp(ame/{tool})",
+        "args": [["--settings", "{\"permissions\":{\"allow\":{mcp_allow},\"deny\":{access_deny}}}"]]
+      },
+      "access": { "read": [], "write": [] },
+      "accessDeny": {
+        "read": ["write_file({cwd})", "command(*)"],
+        "write": []
+      },
+      "new": [
+        "--input-format", "stream-json", "--output-format", "stream-json",
+        ["--model", "{model}"], ["--effort", "{effort}"],
+        ["--add-dir", "{image_dir}"],
+        "{mcp_args}", "-p", ""
+      ]
+    },
+    "gemini-web": {
+      "vendor": "Google",
+      "label": "Gemini 网页版",
+      "parser": "agy-stream",
+      "canFork": false,
+      "liveInput": false,
+      "supportsMcp": false,
+      "cacheTtlSec": null,
+      "handleMode": "stream",
+      "clearEnv": [],
+      "exe": [["{python}", "{root}/drivers/gemini_web.py"]],
+      "access": { "read": [], "write": [] },
+      "new": [["--model", "{model}"], ["--effort", "{effort}"], ["--file", "{image}"], ["--root", "{cwd}"]]
+    }
+  },
+  "species": [
+    {
+      "id": "claude-opus",
+      "label": "Opus",
+      "harness": "claude",
+      "model": "opus",
+      "effort": "high",
+      "access": "write"
+    },
+    {
+      "id": "claude-fable",
+      "label": "Fable",
+      "harness": "claude",
+      "model": "fable",
+      "effort": "high",
+      "access": "write"
+    },
+    {
+      "id": "codex-sol",
+      "label": "Sol",
+      "harness": "codex",
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "access": "write"
+    },
+    {
+      "id": "codex-astra",
+      "label": "Astra",
+      "harness": "codex",
+      "model": "gpt-6.2-astra",
+      "effort": "high",
+      "access": "write"
+    },
+    {
+      "id": "agy-neon",
+      "label": "Neon",
+      "harness": "agy",
+      "model": "gemini-4-neon-high",
+      "effort": "",
+      "access": "write"
+    }
+  ]
+}

@@ -1,18 +1,17 @@
 {
   "name": "ameharness",
-  "version": "0.1.0",
+  "version": "3.0.0-omega",
   "private": true,
-  "description": "Multi-harness blackboard + pluggable live stage (Meta-Harness / Session Host)",
+  "description": "AME-Ω — Living Semantic Lattice, Radial KV-Cache Forking, Silicon Immune Membrane & Reality-First Stage Workbench",
   "main": "app/main.js",
   "scripts": {
-    "vendor": "node tools/vendor.mjs",
-    "serve": "python board.py serve",
-    "test": "python -m pytest tests -q",
+    "serve": "node omega/runtime/daemon.ts --port 7420",
+    "cli": "node omega/cli/ame.ts",
+    "import-v2": "node omega/cli/import_v2.ts",
+    "test": "node --test omega/tests/core_and_lattice.test.ts omega/tests/radial_kv_and_crash.test.ts omega/tests/cortex_and_optical.test.ts omega/tests/stigmergy_e2e.test.ts",
     "ui": "C:\\dev\\electron33\\electron.exe .",
-    "ui:demo": "powershell -NoProfile -ExecutionPolicy Bypass -File start.ps1 -Demo",
-    "shot": "C:\\dev\\electron33\\electron.exe . --",
-    "ui:shots": "node app/shots.mjs",
-    "ui:selftest": "C:\\dev\\electron33\\electron.exe . -- --selftest"
+    "ui:selftest": "C:\\dev\\electron33\\electron.exe . -- --selftest",
+    "vendor": "node tools/vendor.mjs"
   },
   "dependencies": {
     "docx-preview": "^0.4.1",
