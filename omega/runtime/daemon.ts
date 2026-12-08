@@ -239,6 +239,25 @@ export async function startOmegaDaemon(opts: DaemonOptions = {}): Promise<OmegaD
     }
   };
 
+  // Reconcile any orphaned running/starting impulses left behind from a previous app crash/close
+  for (const [pid, st] of states.entries()) {
+    const orphans = Object.values(st.impulses || {}).filter(
+      (i) => i.status === "running" || i.status === "starting"
+    );
+    if (orphans.length > 0) {
+      const ts = new Date().toISOString();
+      for (const imp of orphans) {
+        dispatch(pid, {
+          type: "FINISH_IMPULSE",
+          impulseId: imp.id,
+          status: "stopped",
+          error: "上次会话关闭时已中断",
+          ts,
+        });
+      }
+    }
+  }
+
   const mcp = new McpGateway({
     getState: (pid) => states.get(pid) ?? null,
     dispatch: (pid, cmd) => {

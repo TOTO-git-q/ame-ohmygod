@@ -30,6 +30,7 @@ const store = createStore({
   activeFile: null,
   previewWorldId: null,
   pendingAnchors: [],
+  pendingPrompt: null,
   liveStreams: {},
   // Pantheon summoning state
   selectedSpecies: [],
@@ -106,6 +107,28 @@ const socket = new DeltaSocket((msg) => {
           liveStreams: {
             ...s.liveStreams,
             [msg.impulseId]: { ...prev, speciesId: msg.speciesId, text: prev.text + ev.text },
+          },
+        };
+      });
+    } else if (ev.ev === "thinking") {
+      store.set((s) => {
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "" };
+        return {
+          ...s,
+          liveStreams: {
+            ...s.liveStreams,
+            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: "深度思考中…" },
+          },
+        };
+      });
+    } else if (ev.ev === "init") {
+      store.set((s) => {
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "" };
+        return {
+          ...s,
+          liveStreams: {
+            ...s.liveStreams,
+            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: prev.tool || "已连接引擎，开始推演…" },
           },
         };
       });
@@ -192,17 +215,26 @@ const actions = {
   async say(payload) {
     const pid = store.get().projectId;
     if (!pid) return;
-    // Strip client-only previewUrl before persisting anchor
     const cleanAnchors = (payload.anchors || []).map((a) => {
       const { previewUrl, ...rest } = a;
       return rest;
     });
-    store.set({ pendingAnchors: [] });
-    await api("POST", `/api/projects/${encodeURIComponent(pid)}/say`, {
-      ...payload,
-      anchors: cleanAnchors,
+    // Immediate optimistic feedback so the user sees instant acknowledgment in <5ms
+    store.set({
+      pendingAnchors: [],
+      pendingPrompt: { text: payload.text, startedAt: new Date().toISOString() },
     });
-    await loadProjectState(pid);
+    try {
+      await api("POST", `/api/projects/${encodeURIComponent(pid)}/say`, {
+        ...payload,
+        anchors: cleanAnchors,
+      });
+      store.set({ pendingPrompt: null });
+      await loadProjectState(pid);
+    } catch (err) {
+      store.set({ pendingPrompt: null });
+      toast(`发送失败：${String(err?.message || err)}`, "error");
+    }
   },
   async retryHole(holeId, speciesId) {
     const pid = store.get().projectId;

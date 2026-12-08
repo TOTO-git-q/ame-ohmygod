@@ -27,6 +27,15 @@ function harnessAccent(harnessId) {
   return "#7fd4ff";
 }
 
+function humanizeTool(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "正在推演…";
+  if (s === "read_file" || s.startsWith("Read")) return "读取工作区…";
+  if (s === "write_file" || s.startsWith("Write") || s.startsWith("Edit")) return `写入文件 ${s.split(" ").slice(1).join(" ")}`.trim();
+  if (s === "call_mcp_tool") return "同步语义晶格…";
+  if (s.startsWith("command")) return `执行命令 ${s.slice(7).trim()}`.trim();
+  return s;
+}
 function formatElapsed(startedAt) {
   if (!startedAt) return "0s";
   const sec = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
@@ -240,7 +249,7 @@ function mountGlassField(canvas) {
     requestAnimationFrame(frame);
   }
 
-  canvas.addEventListener("pointermove", (ev) => {
+  (canvas.parentElement || canvas).addEventListener("pointermove", (ev) => {
     const r = canvas.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) {
       pointerX = Math.max(0.1, Math.min(0.9, (ev.clientX - r.left) / r.width));
@@ -655,6 +664,30 @@ export function mountJine(container, store, actions) {
       }
     }
 
+    // Optimistic prompt + instant waking pulse while /say is in flight
+    if (app.pendingPrompt) {
+      feed.appendChild(
+        el("div", { class: "om-msg you" }, [
+          el("div", { class: "om-msg-meta", text: "你" }),
+          el("div", { class: "om-bubble" }, [
+            el("div", { class: "om-bubble-text", text: app.pendingPrompt.text }),
+          ]),
+        ])
+      );
+      feed.appendChild(
+        el("div", { class: "om-msg ai stream" }, [
+          el("div", { class: "om-msg-meta", text: "唤醒硅基" }),
+          el("div", { class: "om-bubble" }, [
+            el("div", { class: "om-pulse-head" }, [
+              el("span", { class: "om-eq" }, [el("i"), el("i"), el("i"), el("i")]),
+              el("span", { class: "om-tool-pulse", text: "正在分配沙盒与连接引擎…" }),
+              el("span", { class: "om-pulse-timer", "data-started-at": app.pendingPrompt.startedAt, text: "0s" }),
+            ]),
+          ]),
+        ])
+      );
+    }
+
     // Live Hunting Neural Pulse Cards (shows IMMEDIATELY when running, even before first token!)
     const streams = app.liveStreams || {};
     const shownImpIds = new Set();
@@ -667,7 +700,7 @@ export function mountJine(container, store, actions) {
       const kids = [
         el("div", { class: "om-pulse-head" }, [
           el("span", { class: "om-eq" }, [el("i"), el("i"), el("i"), el("i")]),
-          el("span", { class: "om-tool-pulse", text: s.tool || "推演中…" }),
+          el("span", { class: "om-tool-pulse", text: humanizeTool(s.tool) }),
           el("span", { class: "om-pulse-timer", "data-started-at": imp.startedAt, text: formatElapsed(imp.startedAt) }),
         ]),
       ];

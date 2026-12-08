@@ -216,7 +216,7 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .om-msg {

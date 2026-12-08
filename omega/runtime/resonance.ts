@@ -202,7 +202,22 @@ export class ResonanceEngine {
         if (!this.stopped.has(projectId)) {
           const after = this.host.getState(projectId);
           if (after && !after.heldByHuman) {
-            const hasMore = Object.values(after.holes).some((h) => h.state === "open");
+            const curHole = after.holes[hole.id];
+            // Never infinite-loop on a hole whose explicit/all available species already failed
+            const failedSpecies = new Set(
+              Object.values(after.impulses)
+                .filter((i) => i.holeId === hole.id && (i.status === "failed" || i.status === "timeout"))
+                .map((i) => i.speciesId)
+            );
+            const explicitBlocked = Boolean(
+              curHole?.preferredSpecies?.length &&
+              curHole.preferredSpecies.every((id) => failedSpecies.has(id))
+            );
+            const regNow = this.getRegistry();
+            const allTriedAndFailed = regNow.species.length > 0 && regNow.species.every((s) => failedSpecies.has(s.id) || s.access !== "write");
+            const hasMore = Object.values(after.holes).some(
+              (h) => h.state === "open" && !(h.id === hole.id && (explicitBlocked || allTriedAndFailed))
+            );
             if (hasMore) setTimeout(() => this.tick(projectId), 30).unref();
           }
         }

@@ -392,7 +392,7 @@ async function runAsDetachedWorker(specPath: string): Promise<void> {
         const stderrTail = fs.existsSync(stderrPath)
           ? fs.readFileSync(stderrPath, "utf8").slice(-800).trim()
           : "";
-        meta.error = stderrTail || `process exited with code ${code}`;
+        meta.error = meta.summary || stderrTail || `process exited with code ${code}`;
       }
     }
     meta.endedAt = new Date().toISOString();
