@@ -1,13 +1,12 @@
 /**
- * Ame OhMyGod Workbench Controller (`ui/main.js`).
+ * Ame OhMyGod · Obsidian Astrolabe Workbench Controller (`ui/main.js`).
  *
- * Unifies:
- *   - One-Way Obsidian Glass & Silicon Pantheon Dock (`jine.js`)
- *   - Reality-First Stage, Quantum Curtain, Optical Reticle, Code & Diff (`stage.js`)
- *   - Interactive Zoom/Pan Living Abyss & Immune Membrane (`space.js`)
- *   - Sticky 2-Tab Crystal / Immune Membrane Drawer (`rules.js`)
- *   - Live Silicon Fleet & Local CLI Diagnostics Popover
- *   - Universal `Ctrl+K` Command & Quick-Jump Palette + Toast Feedback
+ * Orchestrates:
+ *   - One-Way Obsidian Glass Dialogue & WebGL2 Singularity Field (`jine.js`)
+ *   - Reality-First Stage, 4-Mode Quantum Curtain, Reticle, Code, Diff & Proof (`stage.js`)
+ *   - Interactive 2.5D Living Semantic Abyss & Phylogenetic World River (`space.js`)
+ *   - Slide-Over Crystal & Immune Membrane Drawer (`rules.js`)
+ *   - Draggable Split-Pane Resizer, Live CLI Fleet Popover & Universal `Ctrl+K` Palette
  */
 
 import { api, DeltaSocket } from "./net.js";
@@ -32,10 +31,8 @@ const store = createStore({
   pendingAnchors: [],
   pendingPrompt: null,
   liveStreams: {},
-  // Pantheon summoning state
   selectedSpecies: [],
   duelMode: false,
-  // Morphological surfaces
   showChat: true,
   showStage: false,
   showSpace: false,
@@ -51,6 +48,7 @@ const $ = (id) => document.getElementById(id);
 const paneJine = $("pane-jine");
 const paneStage = $("pane-stage");
 const paneSpace = $("pane-space");
+const splitResizer = $("split-resizer");
 const mainGrid = $("main-grid");
 const drawerRules = $("drawer-rules");
 const popProjects = $("pop-projects");
@@ -64,6 +62,7 @@ const toastStack = $("toast-stack");
 
 const btnProjects = $("btn-projects");
 const projTitle = $("proj-title");
+const epochPill = $("epoch-pill");
 const statusPill = $("status-pill");
 const btnChat = $("btn-chat");
 const btnStage = $("btn-stage");
@@ -74,6 +73,8 @@ const btnStop = $("btn-stop");
 const btnCarry = $("btn-carry");
 const btnPalette = $("btn-palette");
 const btnFleet = $("btn-fleet");
+const fleetLed = $("fleet-led");
+const fleetCount = $("fleet-count");
 
 function toast(text, tone = "info") {
   if (!toastStack || !text) return;
@@ -85,12 +86,55 @@ function toast(text, tone = "info") {
   }, 2600);
 }
 
+/* ---- Draggable Split-Pane Resizer ---- */
+const savedSplit = Number(localStorage.getItem("om:split-w"));
+if (savedSplit >= 280 && savedSplit <= 640) {
+  document.documentElement.style.setProperty("--split-w", `${savedSplit}px`);
+}
+
+let resizingSplit = false;
+splitResizer.addEventListener("pointerdown", (ev) => {
+  resizingSplit = true;
+  splitResizer.classList.add("dragging");
+  document.body.style.cursor = "col-resize";
+  splitResizer.setPointerCapture(ev.pointerId);
+  ev.preventDefault();
+});
+splitResizer.addEventListener("pointermove", (ev) => {
+  if (!resizingSplit) return;
+  const maxW = Math.min(640, Math.floor(window.innerWidth * 0.52));
+  const nextW = Math.max(280, Math.min(maxW, Math.round(ev.clientX)));
+  document.documentElement.style.setProperty("--split-w", `${nextW}px`);
+  localStorage.setItem("om:split-w", String(nextW));
+});
+const endSplitResize = () => {
+  if (!resizingSplit) return;
+  resizingSplit = false;
+  splitResizer.classList.remove("dragging");
+  document.body.style.cursor = "";
+};
+splitResizer.addEventListener("pointerup", endSplitResize);
+splitResizer.addEventListener("pointercancel", endSplitResize);
+splitResizer.addEventListener("dblclick", () => {
+  document.documentElement.style.removeProperty("--split-w");
+  localStorage.removeItem("om:split-w");
+});
+
+/* ---- DeltaSocket Live Stream with Rolling Tool-Trail ---- */
 let refreshTimer = null;
 function scheduleRefresh(pid) {
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
     if (store.get().projectId === pid) loadProjectState(pid);
   }, 40);
+}
+
+function appendTrail(prevTrail, step) {
+  const list = Array.isArray(prevTrail) ? [...prevTrail] : [];
+  if (step && list[list.length - 1] !== step) {
+    list.push(step);
+  }
+  return list.slice(-12);
 }
 
 const socket = new DeltaSocket((msg) => {
@@ -101,7 +145,7 @@ const socket = new DeltaSocket((msg) => {
     const ev = msg.ev || {};
     if ((ev.ev === "delta" || ev.ev === "text") && ev.text) {
       store.set((s) => {
-        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "" };
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "", trail: [] };
         return {
           ...s,
           liveStreams: {
@@ -112,34 +156,37 @@ const socket = new DeltaSocket((msg) => {
       });
     } else if (ev.ev === "thinking") {
       store.set((s) => {
-        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "" };
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "", trail: [] };
+        const step = "深度思考中…";
         return {
           ...s,
           liveStreams: {
             ...s.liveStreams,
-            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: "深度思考中…" },
+            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: step, trail: appendTrail(prev.trail, step) },
           },
         };
       });
     } else if (ev.ev === "init") {
       store.set((s) => {
-        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "" };
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "", trail: [] };
+        const step = prev.tool || "已连接引擎，开始推演…";
         return {
           ...s,
           liveStreams: {
             ...s.liveStreams,
-            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: prev.tool || "已连接引擎，开始推演…" },
+            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: step, trail: appendTrail(prev.trail, step) },
           },
         };
       });
     } else if (ev.ev === "tool" && ev.name) {
       store.set((s) => {
-        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "" };
+        const prev = s.liveStreams[msg.impulseId] || { speciesId: msg.speciesId, text: "", tool: "", trail: [] };
+        const step = ev.target ? `${ev.name} ${ev.target}` : ev.name;
         return {
           ...s,
           liveStreams: {
             ...s.liveStreams,
-            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: ev.target ? `${ev.name} ${ev.target}` : ev.name },
+            [msg.impulseId]: { ...prev, speciesId: msg.speciesId, tool: step, trail: appendTrail(prev.trail, step) },
           },
         };
       });
@@ -219,7 +266,6 @@ const actions = {
       const { previewUrl, ...rest } = a;
       return rest;
     });
-    // Immediate optimistic feedback so the user sees instant acknowledgment in <5ms
     store.set({
       pendingAnchors: [],
       pendingPrompt: { text: payload.text, startedAt: new Date().toISOString() },
@@ -239,10 +285,7 @@ const actions = {
   async retryHole(holeId, speciesId) {
     const pid = store.get().projectId;
     if (!pid) return;
-    await api("POST", `/api/projects/${encodeURIComponent(pid)}/retry-hole`, {
-      holeId,
-      speciesId,
-    });
+    await api("POST", `/api/projects/${encodeURIComponent(pid)}/retry-hole`, { holeId, speciesId });
     toast("已重新唤醒硅基推演", "ok");
     await loadProjectState(pid);
   },
@@ -277,6 +320,32 @@ const actions = {
       }
     } catch (err) {
       toast(String(err?.message || "本地同步失败"), "error");
+    }
+  },
+  async compactEpoch() {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    try {
+      const res = await api("POST", `/api/projects/${encodeURIComponent(pid)}/compact`, {});
+      toast(`0-LLM LSM 压缩完成 · 纪元 E${res.epoch ?? ""}`, "ok");
+      await loadProjectState(pid);
+    } catch (err) {
+      toast(String(err?.message || "压缩失败"), "error");
+    }
+  },
+  async runProbe(worldId, probe) {
+    const pid = store.get().projectId;
+    if (!pid) return;
+    try {
+      const res = await api("POST", `/api/projects/${encodeURIComponent(pid)}/probe`, { worldId, probe });
+      const verdict = res.proof?.verdict;
+      toast(
+        verdict === "proven" ? "实测通过 · 能量归零" : verdict === "violated" ? "实测发现违例" : "实测完成",
+        verdict === "proven" ? "ok" : verdict === "violated" ? "error" : "info"
+      );
+      await loadProjectState(pid);
+    } catch (err) {
+      toast(`实测失败：${String(err?.message || err)}`, "error");
     }
   },
   async openFolder(dirPath) {
@@ -412,19 +481,17 @@ const stageView = mountStage(paneStage, store, actions);
 const spaceView = mountSpace(paneSpace, store, actions);
 const rulesView = mountRules($("rules-body"), $("rules-tabs"), store, actions);
 
-/* ----------------------------------------------------------- Top Bar Controls */
-
+/* ---- Top Rail Controls ---- */
 btnProjects.addEventListener("click", () => {
   store.set((s) => ({ ...s, showProjects: !s.showProjects, showRules: false, showFleet: false }));
 });
-
+epochPill.addEventListener("click", () => {
+  store.set((s) => ({ ...s, showSpace: true, showStage: false }));
+});
 btnFleet.addEventListener("click", () => {
   store.set((s) => ({ ...s, showFleet: !s.showFleet, showProjects: false, showRules: false }));
 });
-
-btnPalette.addEventListener("click", () => {
-  openPalette();
-});
+btnPalette.addEventListener("click", () => openPalette());
 
 btnChat.addEventListener("click", () => {
   store.set((s) => {
@@ -433,25 +500,21 @@ btnChat.addEventListener("click", () => {
     return { ...s, showChat: nextChat };
   });
 });
-
 btnStage.addEventListener("click", () => {
   store.set((s) => {
     const next = !s.showStage;
     return { ...s, showStage: next, showSpace: next ? false : s.showSpace, showChat: next ? s.showChat : true };
   });
 });
-
 btnSpace.addEventListener("click", () => {
   store.set((s) => {
     const next = !s.showSpace;
     return { ...s, showSpace: next, showStage: next ? false : s.showStage };
   });
 });
-
 btnRules.addEventListener("click", () => {
   store.set((s) => ({ ...s, showRules: !s.showRules, showProjects: false, showFleet: false }));
 });
-
 btnStop.addEventListener("click", async () => {
   const pid = store.get().projectId;
   if (!pid) return;
@@ -459,7 +522,6 @@ btnStop.addEventListener("click", async () => {
   toast("已暂停全部硅基推演", "warn");
   await loadProjectState(pid);
 });
-
 btnCarry.addEventListener("click", async () => {
   const pid = store.get().projectId;
   if (!pid) return;
@@ -467,8 +529,18 @@ btnCarry.addEventListener("click", async () => {
   await loadProjectState(pid);
 });
 
-/* ----------------------------------------------------------- Command Palette (Ctrl+K) */
+// Click outside closes popovers cleanly
+document.addEventListener("pointerdown", (ev) => {
+  const st = store.get();
+  if (st.showProjects && !popProjects.contains(ev.target) && !btnProjects.contains(ev.target)) {
+    store.set({ showProjects: false });
+  }
+  if (st.showFleet && !popFleet.contains(ev.target) && !btnFleet.contains(ev.target)) {
+    store.set({ showFleet: false });
+  }
+});
 
+/* ---- Command Palette (Ctrl+K) ---- */
 let paletteItems = [];
 let paletteCursor = 0;
 
@@ -477,19 +549,21 @@ function buildPaletteItems(query) {
   const q = String(query || "").trim().toLowerCase();
   const items = [];
 
-  items.push({ group: "动作", title: "同步本地文件夹改动", hint: "Shadow-Git", run: () => actions.syncWorkspace() });
+  items.push({ group: "动作", title: "同步本地文件夹改动", hint: "Ctrl+Shift+S", run: () => actions.syncWorkspace() });
   items.push({ group: "动作", title: "打开当前项目文件夹", hint: app.kernel?.workspacePath || "", run: () => actions.openFolder() });
   items.push({ group: "动作", title: app.duelMode ? "关闭量子双脑对决" : "开启量子双脑对决 (A/B 拉帘)", hint: "⚔", run: () => actions.toggleDuelMode() });
+  items.push({ group: "内核", title: "压缩语义晶格至新纪元 (0-LLM LSM)", hint: `E${app.kernel?.epoch ?? 0}`, run: () => actions.compactEpoch() });
 
   if ((app.files || []).length > 0) {
     items.push({ group: "现场", title: "开启光学瞄准框选 (指哪改哪)", hint: "⌖", run: () => { store.set({ showStage: true, showSpace: false }); stageView.toggleReticle(true); } });
-    items.push({ group: "现场", title: "查看源码", hint: "Code", run: () => { store.set({ showStage: true, showSpace: false }); stageView.setMode("code"); } });
+    items.push({ group: "现场", title: "查看源码 (语法高亮 + 行号锚定)", hint: "Code", run: () => { store.set({ showStage: true, showSpace: false }); stageView.setMode("code"); } });
     items.push({ group: "现场", title: "查看现实改动差分 (Diff)", hint: "Diff", run: () => { store.set({ showStage: true, showSpace: false }); stageView.setMode("diff"); } });
+    items.push({ group: "现场", title: "打开实测验证面板 (光学皮层 / Shell)", hint: "Proof", run: () => { store.set({ showStage: true, showSpace: false }); stageView.setMode("proof"); } });
   }
 
   items.push({ group: "视图", title: "切换到深渊星图", hint: "深渊", run: () => store.set({ showSpace: true, showStage: false }) });
   items.push({ group: "视图", title: "打开 / 收起印记抽屉", hint: "晶体 · 免疫膜", run: () => actions.toggleRules() });
-  items.push({ group: "视图", title: "查看本地硅基引擎状态", hint: "CLI", run: () => store.set({ showFleet: true, showProjects: false, showRules: false }) });
+  items.push({ group: "视图", title: "查看本地硅基引擎实况", hint: "CLI", run: () => store.set({ showFleet: true, showProjects: false, showRules: false }) });
 
   for (const sp of app.species || []) {
     items.push({
@@ -499,24 +573,12 @@ function buildPaletteItems(query) {
       run: () => actions.toggleSpecies(sp.id),
     });
   }
-
   for (const f of app.files || []) {
-    items.push({
-      group: "文件",
-      title: f,
-      hint: "跳现场",
-      run: () => actions.jumpToFile(f, "preview"),
-    });
+    items.push({ group: "文件", title: f, hint: "跳现场", run: () => actions.jumpToFile(f, "preview") });
   }
-
   for (const p of app.projects || []) {
     if (p.id === app.projectId) continue;
-    items.push({
-      group: "切空间",
-      title: p.title,
-      hint: p.workspacePath,
-      run: () => loadProjectState(p.id),
-    });
+    items.push({ group: "切空间", title: p.title, hint: p.workspacePath, run: () => loadProjectState(p.id) });
   }
 
   if (!q) return items.slice(0, 14);
@@ -589,21 +651,28 @@ modalPalette.addEventListener("click", (ev) => {
 });
 
 window.addEventListener("keydown", (ev) => {
+  const tag = (ev.target && ev.target.tagName) || "";
+  const inInput = tag === "INPUT" || tag === "TEXTAREA";
+
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
     ev.preventDefault();
     if (store.get().showPalette) closePalette();
     else openPalette();
+  } else if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === "s") {
+    ev.preventDefault();
+    actions.syncWorkspace();
   } else if (ev.key === "Escape") {
     const st = store.get();
     if (st.showPalette) closePalette();
     else if (st.deleteTarget) store.set({ deleteTarget: null });
     else if (st.showFleet || st.showProjects) store.set({ showFleet: false, showProjects: false });
     else stageView.closeOverlays();
+  } else if (!inInput && store.get().showStage && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
+    stageView.nudgeWipe(ev.key === "ArrowLeft" ? -4 : 4);
   }
 });
 
-/* ----------------------------------------------------------- Project Popover */
-
+/* ---- Project Popover ---- */
 $("btn-pick-dir").addEventListener("click", async () => {
   if (window.hbShell && window.hbShell.pickDirectory) {
     const picked = await window.hbShell.pickDirectory({ title: "选择文件夹" });
@@ -628,15 +697,12 @@ $("btn-create-proj").addEventListener("click", async () => {
   if (res.project) await loadProjectState(res.project.projectId);
 });
 
-/* ----------------------------------------------------------- Delete Modal */
-
+/* ---- Delete Modal ---- */
 $("del-input").addEventListener("input", () => {
   const t = store.get().deleteTarget;
   $("del-confirm").disabled = !t || $("del-input").value.trim() !== t.title;
 });
-$("del-cancel").addEventListener("click", () => {
-  store.set({ deleteTarget: null });
-});
+$("del-cancel").addEventListener("click", () => store.set({ deleteTarget: null }));
 $("del-confirm").addEventListener("click", async () => {
   const t = store.get().deleteTarget;
   if (!t) return;
@@ -645,8 +711,7 @@ $("del-confirm").addEventListener("click", async () => {
   await loadProjects();
 });
 
-/* ----------------------------------------------------------- Fleet Status Popover */
-
+/* ---- Silicon Fleet Popover ---- */
 function renderFleet(app) {
   fleetBody.innerHTML = "";
   const harnesses = app.harnesses || [];
@@ -673,7 +738,7 @@ function renderFleet(app) {
   fleetBody.appendChild(harnessSec);
 
   const spSec = el("div", { class: "om-fleet-section" });
-  spSec.appendChild(el("div", { class: "om-fleet-label", text: "可唤硅基物种（在对话底栏点击单选 / 多选对决）" }));
+  spSec.appendChild(el("div", { class: "om-fleet-label", text: "可唤硅基物种" }));
   for (const sp of species) {
     const stat = statsBySpecies.get(sp.id);
     const statText = stat && stat.runs > 0
@@ -697,7 +762,7 @@ function renderFleet(app) {
       el("div", { class: "om-fleet-foot" }, [
         el("span", { class: "om-fleet-path om-selectable", text: app.hubDir }),
         el("button", {
-          class: "ngo-btn om-mini-btn",
+          class: "om-btn xs",
           type: "button",
           text: "打开配置仓",
           onClick: () => actions.openFolder(app.hubDir),
@@ -707,8 +772,7 @@ function renderFleet(app) {
   }
 }
 
-/* ----------------------------------------------------------- Master Render */
-
+/* ---- Master Render ---- */
 function renderAll(app) {
   const ks = app.kernel;
   const hasArtifacts = (app.files || []).length > 0;
@@ -720,6 +784,19 @@ function renderAll(app) {
   popFleet.hidden = !app.showFleet;
   drawerRules.hidden = !app.showRules;
   modalPalette.hidden = !app.showPalette;
+
+  if (ks) {
+    const wCount = Object.keys(ks.worlds || {}).length;
+    epochPill.hidden = false;
+    epochPill.textContent = `E${ks.epoch ?? 0} · ${wCount}版`;
+    epochPill.title = "点击进入深渊星图";
+  } else {
+    epochPill.hidden = true;
+  }
+
+  const onlineCount = (app.species || []).filter((s) => s.available !== false).length;
+  fleetLed.classList.toggle("off", onlineCount === 0);
+  fleetCount.textContent = onlineCount > 0 ? String(onlineCount) : "";
 
   btnStage.hidden = !hasArtifacts;
   btnChat.setAttribute("aria-pressed", app.showChat ? "true" : "false");
@@ -763,6 +840,7 @@ function renderAll(app) {
   paneJine.hidden = layout === "stage" || layout === "space";
   paneStage.hidden = !(layout === "split" || layout === "stage");
   paneSpace.hidden = !(layout === "space" || layout === "space-split");
+  splitResizer.hidden = !(layout === "split" || layout === "space-split");
 
   if (app.showProjects) {
     const list = $("proj-list");
@@ -783,9 +861,8 @@ function renderAll(app) {
           ]),
           el("div", { class: "om-proj-row-acts" }, [
             el("button", {
-              class: "ngo-btn",
+              class: "om-btn xs",
               type: "button",
-              title: "在资源管理器中打开目录",
               text: "打开",
               onClick: (ev) => {
                 ev.stopPropagation();
@@ -793,7 +870,7 @@ function renderAll(app) {
               },
             }),
             el("button", {
-              class: "ngo-btn",
+              class: "om-btn xs",
               type: "button",
               text: p.status === "archived" ? "恢复" : "归档",
               onClick: async (ev) => {
@@ -805,7 +882,7 @@ function renderAll(app) {
               },
             }),
             el("button", {
-              class: "ngo-btn danger",
+              class: "om-btn danger xs",
               type: "button",
               text: "删除",
               onClick: (ev) => {

@@ -424,7 +424,7 @@ async function boot() {
     height,
     show: !HEADLESS,
     paintWhenInitiallyHidden: true,
-    backgroundColor: '#fff8ff',
+    backgroundColor: '#05050a',
     icon: fs.existsSync(ICON) ? ICON : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

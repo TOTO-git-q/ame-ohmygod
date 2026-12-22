@@ -4,104 +4,110 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Ame OhMyGod</title>
-  <link rel="stylesheet" href="/ui/ngo/ngo.css" />
   <link rel="stylesheet" href="/ui/omega.css" />
 </head>
-<body class="ngo ngo-cursors">
+<body class="om-body">
   <div id="app" class="om-root">
-    <!-- Windose 20 Observation Chrome Framing the Obsidian Cathedral -->
+    <!-- Unified 40px Obsidian Optical Command Rail -->
     <header class="om-topbar" id="topbar">
       <div class="om-top-left">
-        <button class="ngo-btn om-proj-btn" id="btn-projects" type="button" aria-expanded="false">
-          <img src="/ui/ngo/img/folder.png" width="16" height="16" alt="" />
-          <span id="proj-title">Ame OhMyGod</span>
-          <span class="om-caret">▾</span>
+        <button class="om-btn om-proj-btn" id="btn-projects" type="button" aria-expanded="false">
+          <span class="om-sigil-core" aria-hidden="true">◇</span>
+          <span class="om-proj-name" id="proj-title">Ame OhMyGod</span>
+          <span class="om-caret" aria-hidden="true">▾</span>
         </button>
+        <span class="om-epoch-pill" id="epoch-pill" hidden></span>
         <span class="om-heartbeat" id="status-pill" hidden></span>
       </div>
 
-      <nav class="om-top-center" aria-label="主视图">
-        <button class="ngo-btn" id="btn-stage" type="button" aria-pressed="false" hidden>
-          <img src="/ui/ngo/img/icon_picture.png" width="16" height="16" alt="" />
+      <nav class="om-top-center om-nav-seg" aria-label="主视图">
+        <button class="om-nav-btn" id="btn-stage" type="button" aria-pressed="false" hidden>
+          <span class="om-nav-glyph" aria-hidden="true">◈</span>
           <span>现场</span>
         </button>
-        <button class="ngo-btn" id="btn-space" type="button" aria-pressed="false">
-          <img src="/ui/ngo/img/network.png" width="16" height="16" alt="" />
+        <button class="om-nav-btn" id="btn-space" type="button" aria-pressed="false">
+          <span class="om-nav-glyph" aria-hidden="true">✦</span>
           <span>深渊</span>
         </button>
-        <button class="ngo-btn" id="btn-chat" type="button" aria-pressed="true">
-          <img src="/ui/ngo/img/jine.png" width="16" height="16" alt="" />
+        <button class="om-nav-btn" id="btn-chat" type="button" aria-pressed="true">
+          <span class="om-nav-glyph" aria-hidden="true">◉</span>
           <span>对话</span>
         </button>
-        <button class="ngo-btn" id="btn-rules" type="button" aria-pressed="false">
-          <img src="/ui/ngo/img/bookmark.png" width="16" height="16" alt="" />
+        <button class="om-nav-btn" id="btn-rules" type="button" aria-pressed="false">
+          <span class="om-nav-glyph" aria-hidden="true">❖</span>
           <span>印记</span>
           <span class="om-badge" id="rules-count" hidden>0</span>
         </button>
       </nav>
 
       <div class="om-top-right">
-        <button class="ngo-btn danger" id="btn-stop" type="button" hidden>停</button>
-        <button class="ngo-btn primary" id="btn-carry" type="button" hidden>继续</button>
-        <button class="ngo-btn om-kbd-btn" id="btn-palette" type="button" title="快捷指令 (Ctrl+K)">⌘K</button>
-        <button class="ngo-btn" id="btn-fleet" type="button" aria-expanded="false" title="硅基引擎与本地 CLI 状态">
-          <img src="/ui/ngo/img/settings.png" width="16" height="16" alt="" />
+        <button class="om-btn danger" id="btn-stop" type="button" hidden>■ 停</button>
+        <button class="om-btn accent" id="btn-carry" type="button" hidden>▶ 继续</button>
+        <button class="om-btn om-kbd-btn" id="btn-palette" type="button" title="快捷指令 (Ctrl+K)">
+          <span>⌘K</span>
+        </button>
+        <button class="om-btn om-fleet-trigger" id="btn-fleet" type="button" aria-expanded="false" title="硅基引擎与本地 CLI 实况">
+          <span class="om-fleet-led" id="fleet-led"></span>
           <span>引擎</span>
+          <span class="om-fleet-count" id="fleet-count"></span>
         </button>
       </div>
     </header>
 
-    <!-- Project Popover Menu (toggle-open / toggle-close) -->
-    <div class="om-popover ngo-window" id="pop-projects" hidden>
-      <div class="ngo-titlebar">
-        <img src="/ui/ngo/img/folder.png" width="16" height="16" alt="" />
-        <span class="ngo-title">项目空间</span>
+    <!-- Project Vault Popover (toggle-open / toggle-close) -->
+    <div class="om-popover om-glass-panel" id="pop-projects" hidden>
+      <div class="om-panel-head">
+        <span class="om-panel-glyph">◇</span>
+        <span class="om-panel-title">项目空间</span>
       </div>
-      <div class="ngo-window-body om-pop-body">
+      <div class="om-pop-body">
         <div class="om-new-proj">
-          <input class="ngo-input" id="new-proj-title" type="text" placeholder="名称" />
+          <input class="om-input" id="new-proj-title" type="text" placeholder="空间名称" />
           <div class="om-new-proj-row">
-            <input class="ngo-input" id="new-proj-path" type="text" placeholder="本地文件夹路径（留空则自动建仓）" />
-            <button class="ngo-btn" id="btn-pick-dir" type="button">选目录</button>
+            <input class="om-input" id="new-proj-path" type="text" placeholder="本地目录路径（留空自动建仓）" />
+            <button class="om-btn" id="btn-pick-dir" type="button">选目录</button>
           </div>
-          <button class="ngo-btn primary" id="btn-create-proj" type="button">新建空间</button>
+          <button class="om-btn accent om-full-btn" id="btn-create-proj" type="button">＋ 新建空间</button>
         </div>
         <div class="om-proj-list" id="proj-list"></div>
       </div>
     </div>
 
-    <!-- Silicon Fleet & Local CLI Status Popover -->
-    <div class="om-fleet-pop ngo-window" id="pop-fleet" hidden>
-      <div class="ngo-titlebar">
-        <img src="/ui/ngo/img/settings.png" width="16" height="16" alt="" />
-        <span class="ngo-title">硅基引擎 · 本地实况</span>
+    <!-- Silicon Fleet & Local CLI Telemetry Popover -->
+    <div class="om-fleet-pop om-glass-panel" id="pop-fleet" hidden>
+      <div class="om-panel-head">
+        <span class="om-panel-glyph">◆</span>
+        <span class="om-panel-title">硅基引擎 · 本地实况</span>
       </div>
-      <div class="ngo-window-body om-fleet-body" id="fleet-body"></div>
+      <div class="om-fleet-body" id="fleet-body"></div>
     </div>
 
-    <!-- Main Morphological Surface -->
+    <!-- Main Morphological Surface with Draggable Split Resizer -->
     <main class="om-main" id="main-grid" data-layout="solo">
-      <!-- Left / Solo: One-Way Glass, Pantheon Dock & Multimodal Spark Slot -->
+      <!-- Left / Solo: One-Way Obsidian Glass, Living Shader Field & Pantheon Console -->
       <section class="om-pane om-jine-pane" id="pane-jine"></section>
 
-      <!-- Reality-First Full-Bleed Stage + Quantum Curtain + Reticle + Code + Diff -->
+      <!-- Precision Draggable Split Resizer -->
+      <div class="om-split-resizer" id="split-resizer" hidden title="拖动调整宽度 · 双击重置"></div>
+
+      <!-- Reality-First Full-Bleed Stage + 4-Mode Quantum Curtain + Reticle + Code + Diff + Proof -->
       <section class="om-pane om-stage-pane" id="pane-stage" hidden></section>
 
-      <!-- Obsidian Living Silicon Abyss (`深渊`) -->
+      <!-- Interactive 2.5D Living Semantic Abyss (`深渊`) -->
       <section class="om-pane om-space-pane" id="pane-space" hidden></section>
     </main>
 
-    <!-- Distilled Crystal & Immune Membrane 2-Tab Sticky Drawer (toggled by top bar '印记') -->
-    <aside class="om-rules-drawer ngo-window" id="drawer-rules" hidden>
-      <div class="ngo-titlebar">
-        <img src="/ui/ngo/img/bookmark.png" width="16" height="16" alt="" />
-        <span class="ngo-title">印记</span>
+    <!-- Distilled Crystal & Silicon Immune Membrane Slide-Over Drawer (toggled by top bar '印记') -->
+    <aside class="om-rules-drawer om-glass-panel" id="drawer-rules" hidden>
+      <div class="om-panel-head">
+        <span class="om-panel-glyph">❖</span>
+        <span class="om-panel-title">印记 · 晶体与免疫膜</span>
       </div>
-      <div class="ngo-tabs" id="rules-tabs">
-        <button class="ngo-tab active" data-tab="axioms" type="button">晶体</button>
-        <button class="ngo-tab" data-tab="decisions" type="button">免疫膜</button>
+      <div class="om-drawer-tabs" id="rules-tabs">
+        <button class="om-tab active" data-tab="axioms" type="button">晶体</button>
+        <button class="om-tab" data-tab="decisions" type="button">免疫膜</button>
       </div>
-      <div class="ngo-window-body om-rules-body" id="rules-body"></div>
+      <div class="om-rules-body" id="rules-body"></div>
     </aside>
 
     <!-- Command & Quick-Jump Palette (Ctrl+K) -->
@@ -109,7 +115,7 @@
       <div class="om-palette" role="dialog" aria-label="快捷指令">
         <div class="om-palette-head">
           <span class="om-palette-glyph">⌘</span>
-          <input class="om-palette-input" id="palette-input" type="text" placeholder="跳文件、切视图、唤硅基、开目录…" autocomplete="off" />
+          <input class="om-palette-input" id="palette-input" type="text" placeholder="跳文件、切视图、唤硅基、压缩纪元、光学实测…" autocomplete="off" />
           <kbd class="om-kbd">ESC</kbd>
         </div>
         <div class="om-palette-list" id="palette-list"></div>
@@ -118,23 +124,23 @@
 
     <!-- Confirm Permanent Delete Modal -->
     <div class="om-scrim" id="modal-delete" hidden>
-      <div class="ngo-window om-modal">
-        <div class="ngo-titlebar">
-          <img src="/ui/ngo/img/warning.png" width="16" height="16" alt="" />
-          <span class="ngo-title">永久删除</span>
+      <div class="om-glass-panel om-modal">
+        <div class="om-panel-head danger">
+          <span class="om-panel-glyph">⚠</span>
+          <span class="om-panel-title">永久删除空间</span>
         </div>
-        <div class="ngo-window-body dialog om-modal-body">
-          <p class="om-selectable" id="del-prompt"></p>
-          <input class="ngo-input" id="del-input" type="text" />
+        <div class="om-modal-body">
+          <p class="om-selectable om-del-prompt" id="del-prompt"></p>
+          <input class="om-input" id="del-input" type="text" autocomplete="off" />
           <div class="om-modal-actions">
-            <button class="ngo-btn" id="del-cancel" type="button">取消</button>
-            <button class="ngo-btn danger" id="del-confirm" type="button" disabled>删除</button>
+            <button class="om-btn" id="del-cancel" type="button">取消</button>
+            <button class="om-btn danger" id="del-confirm" type="button" disabled>确认删除</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Lightweight Toast Feedback -->
+    <!-- Obsidian Toast Feedback -->
     <div class="om-toast-stack" id="toast-stack" aria-live="polite"></div>
   </div>
 

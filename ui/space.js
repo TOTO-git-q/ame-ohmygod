@@ -1,138 +1,101 @@
 /**
- * The Obsidian Living Silicon Habitat (`ui/space.js` — `深渊`).
+ * Interactive 2.5D Living Semantic Abyss & Phylogenetic World River (`ui/space.js` — `深渊`).
  *
- * Interactive Zoom/Pan Semantic Lattice & Immune Membrane Map:
- *   - Mouse-wheel zoom + drag-to-pan + 1-click Reset View
- *   - Pulsing faceted crystalline core (HEAD reality)
- *   - Luminous geometric jewels for distilled crystal strata
- *   - Pulsing neon-magenta superposition orbs for active multi-world hunts
- *   - Translucent glowing cyan Semipermeable Immune Membrane visibly holding raw
- *     human sparks OUTSIDE the silicon brain (with emerald absorption beams,
- *     crimson counter-proof deflections + 1-click `看反证现场`, and ash-faded noise)
- *   - Bottom clean World Strip with 1-click preview / Diff / branch time-travel!
+ * 60fps Retina Canvas2D Optical Astrolabe:
+ *   - Animated faceted HEAD crystal singularity with real Epoch & World telemetry
+ *   - Readable obsidian-glass crystal labels (zero cryptic 6-char truncation)
+ *   - Live Semipermeable Immune Membrane force-field with flowing emerald distillation
+ *     packets, crimson deflection impact ripples, and drifting shed noise
+ *   - Orbiting binary candidate satellites on active Superposition Holes
+ *   - Drag-to-reposition nodes, wheel zoom + drag pan, layer filters, 1-click LSM Epoch Compact
  */
 
 import { el } from "./rx.js";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-function svgEl(tag, attrs = {}, children = []) {
-  const n = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === null || v === undefined) continue;
-    n.setAttribute(k, String(v));
-  }
-  for (const c of children) {
-    if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
-  }
-  return n;
-}
-
-function measureLabelWidth(text, fontSize = 11) {
-  let w = 0;
-  for (const ch of String(text || "")) {
-    w += ch.charCodeAt(0) > 255 ? fontSize * 1.05 : fontSize * 0.62;
-  }
-  return Math.ceil(w) + 18;
-}
-
-function compactTag(text, maxChars = 7) {
+function compactText(text, maxChars = 15) {
   const clean = String(text || "").replace(/\s+/g, " ").trim();
   if (clean.length <= maxChars) return clean;
   return clean.slice(0, maxChars - 1) + "…";
 }
 
-function diamondPoints(x, y, r) {
-  return `${x},${y - r} ${x + r},${y} ${x},${y + r} ${x - r},${y}`;
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
 }
 
-function hexPoints(x, y, r) {
-  const pts = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (Math.PI / 3) * i - Math.PI / 6;
-    pts.push(`${(x + Math.cos(a) * r).toFixed(1)},${(y + Math.sin(a) * r).toFixed(1)}`);
+function drawPolygon(ctx, cx, cy, r, sides, rot = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < sides; i++) {
+    const a = rot + (i / sides) * Math.PI * 2;
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
   }
-  return pts.join(" ");
+  ctx.closePath();
 }
 
 export function mountSpace(container, store, actions) {
   let selected = null; // { kind: 'cell'|'hole'|'world'|'spark', id }
+  let hovered = null; // { kind, id }
+  let filterLayer = "all"; // "all" | "cells" | "holes" | "membrane"
+
+  // Smooth camera with inertia
   let zoom = 1;
+  let targetZoom = 1;
   let panX = 0;
   let panY = 0;
+  let targetPanX = 0;
+  let targetPanY = 0;
+
+  // Custom user-dragged node offsets (in world space)
+  const customPos = new Map();
+
+  let latestApp = null;
+  let hitNodes = []; // [{ kind, id, x, y, r, box }]
 
   const canvasWrap = el("div", { class: "om-space-canvas-wrap" });
-  const svg = svgEl("svg", {
-    class: "om-space-svg",
-    viewBox: "0 0 1000 560",
-    preserveAspectRatio: "xMidYMid meet",
-  });
+  const canvas = el("canvas", { class: "om-space-canvas" });
+  const hudTop = el("div", { class: "om-space-hud-top" });
   const cardSlot = el("div");
 
   const zoomControls = el("div", { class: "om-space-zoom" }, [
+    el("button", { class: "om-btn icon sm", type: "button", title: "放大", text: "+", onClick: () => { targetZoom = Math.min(2.4, targetZoom * 1.2); } }),
+    el("button", { class: "om-btn icon sm", type: "button", title: "缩小", text: "−", onClick: () => { targetZoom = Math.max(0.58, targetZoom / 1.2); } }),
     el("button", {
-      class: "om-zoom-btn",
-      type: "button",
-      title: "放大",
-      text: "+",
-      onClick: () => { zoom = Math.min(2.4, zoom * 1.18); applyViewBox(); },
-    }),
-    el("button", {
-      class: "om-zoom-btn",
-      type: "button",
-      title: "缩小",
-      text: "−",
-      onClick: () => { zoom = Math.max(0.65, zoom / 1.18); applyViewBox(); },
-    }),
-    el("button", {
-      class: "om-zoom-btn",
+      class: "om-btn sm",
       type: "button",
       title: "重置视角",
-      text: "◎",
-      onClick: () => { zoom = 1; panX = 0; panY = 0; applyViewBox(); },
+      text: "◎ 重置",
+      onClick: () => {
+        targetZoom = 1;
+        targetPanX = 0;
+        targetPanY = 0;
+        customPos.clear();
+      },
     }),
   ]);
 
-  function applyViewBox() {
-    const w = 1000 / zoom;
-    const h = 560 / zoom;
-    const x = (1000 - w) / 2 - panX;
-    const y = (560 - h) / 2 - panY;
-    svg.setAttribute("viewBox", `${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`);
-  }
+  const legend = el("div", { class: "om-space-legend" }, [
+    el("span", { class: "om-leg-dot" }, [el("i", { style: { background: "#6ef7e6" } }), "晶体"]),
+    el("span", { class: "om-leg-dot" }, [el("i", { style: { background: "#4af2a1" } }), "实测/提纯"]),
+    el("span", { class: "om-leg-dot" }, [el("i", { style: { background: "#ff3d9a" } }), "空洞/对决"]),
+    el("span", { class: "om-leg-dot" }, [el("i", { style: { background: "#ff5470" } }), "反证"]),
+  ]);
 
-  // Smooth wheel zoom & drag pan on the Living Abyss
-  svg.addEventListener("wheel", (ev) => {
-    ev.preventDefault();
-    const factor = ev.deltaY < 0 ? 1.1 : 0.91;
-    zoom = Math.max(0.65, Math.min(2.4, zoom * factor));
-    applyViewBox();
-  }, { passive: false });
-
-  let panning = false;
-  let lastPt = null;
-  svg.addEventListener("pointerdown", (ev) => {
-    if (ev.target && ev.target.closest && ev.target.closest("[data-node]")) return;
-    panning = true;
-    lastPt = { x: ev.clientX, y: ev.clientY };
-    svg.setPointerCapture(ev.pointerId);
-  });
-  svg.addEventListener("pointermove", (ev) => {
-    if (!panning || !lastPt) return;
-    const rect = svg.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const scale = (1000 / zoom) / rect.width;
-    panX += (ev.clientX - lastPt.x) * scale;
-    panY += (ev.clientY - lastPt.y) * scale;
-    lastPt = { x: ev.clientX, y: ev.clientY };
-    applyViewBox();
-  });
-  const stopPan = () => { panning = false; lastPt = null; };
-  svg.addEventListener("pointerup", stopPan);
-  svg.addEventListener("pointercancel", stopPan);
-
-  canvasWrap.appendChild(svg);
+  canvasWrap.appendChild(canvas);
+  canvasWrap.appendChild(hudTop);
   canvasWrap.appendChild(zoomControls);
+  canvasWrap.appendChild(legend);
   canvasWrap.appendChild(cardSlot);
 
   const scrubber = el("div", { class: "om-scrubber" });
@@ -141,435 +104,672 @@ export function mountSpace(container, store, actions) {
   container.appendChild(canvasWrap);
   container.appendChild(scrubber);
 
-  function render(app) {
-    const ks = app.kernel;
-    if (!ks) return;
+  const ctx = canvas.getContext("2d");
 
+  function screenToWorld(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const cx = rect.width * 0.5;
+    const cy = rect.height * 0.5;
+    return {
+      x: (sx - cx) / zoom - panX,
+      y: (sy - cy) / zoom - panY,
+    };
+  }
+
+  function pickNodeAt(wx, wy) {
+    for (let i = hitNodes.length - 1; i >= 0; i--) {
+      const n = hitNodes[i];
+      if (n.box) {
+        if (wx >= n.box.x && wx <= n.box.x + n.box.w && wy >= n.box.y && wy <= n.box.y + n.box.h) {
+          return n;
+        }
+      }
+      if (Math.hypot(wx - n.x, wy - n.y) <= (n.r || 18)) {
+        return n;
+      }
+    }
+    return null;
+  }
+
+  canvas.addEventListener("wheel", (ev) => {
+    ev.preventDefault();
+    const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+    targetZoom = Math.max(0.58, Math.min(2.4, targetZoom * factor));
+  }, { passive: false });
+
+  let dragMode = null; // "pan" | "node"
+  let dragNode = null;
+  let dragMoved = false;
+  let lastClient = null;
+
+  canvas.addEventListener("pointerdown", (ev) => {
+    const wpt = screenToWorld(ev.clientX, ev.clientY);
+    const hit = pickNodeAt(wpt.x, wpt.y);
+    dragMoved = false;
+    lastClient = { x: ev.clientX, y: ev.clientY };
+    if (hit && hit.kind !== "world") {
+      dragMode = "node";
+      dragNode = hit;
+    } else {
+      dragMode = "pan";
+      dragNode = hit;
+    }
+    canvas.setPointerCapture(ev.pointerId);
+  });
+
+  canvas.addEventListener("pointermove", (ev) => {
+    const wpt = screenToWorld(ev.clientX, ev.clientY);
+    if (!dragMode) {
+      const hit = pickNodeAt(wpt.x, wpt.y);
+      hovered = hit ? { kind: hit.kind, id: hit.id } : null;
+      canvas.style.cursor = hit ? "pointer" : "grab";
+      return;
+    }
+    const dx = ev.clientX - lastClient.x;
+    const dy = ev.clientY - lastClient.y;
+    if (Math.abs(dx) + Math.abs(dy) > 2) dragMoved = true;
+    lastClient = { x: ev.clientX, y: ev.clientY };
+
+    if (dragMode === "pan") {
+      targetPanX += dx / zoom;
+      targetPanY += dy / zoom;
+      panX = targetPanX;
+      panY = targetPanY;
+    } else if (dragMode === "node" && dragNode) {
+      customPos.set(`${dragNode.kind}:${dragNode.id}`, { x: wpt.x, y: wpt.y });
+    }
+  });
+
+  function finishPointer(ev) {
+    if (!dragMode) return;
+    const wasClick = !dragMoved;
+    const clickedNode = dragNode;
+    dragMode = null;
+    dragNode = null;
+    if (wasClick) {
+      const wpt = screenToWorld(ev.clientX, ev.clientY);
+      const hit = clickedNode || pickNodeAt(wpt.x, wpt.y);
+      if (hit) {
+        selected = { kind: hit.kind, id: hit.id };
+      } else {
+        selected = null;
+      }
+      renderCardAndHud(latestApp);
+    }
+  }
+  canvas.addEventListener("pointerup", finishPointer);
+  canvas.addEventListener("pointercancel", () => {
+    dragMode = null;
+    dragNode = null;
+  });
+
+  // Static subtle background starfield in world coords
+  const stars = Array.from({ length: 70 }, (_, i) => {
+    const a = (i * 2.39996) % (Math.PI * 2);
+    const d = 140 + ((i * 73) % 520);
+    return { x: Math.cos(a) * d, y: Math.sin(a) * d, r: 0.7 + (i % 3) * 0.45, phase: i * 0.7 };
+  });
+
+  function computeLayout(ks) {
     const liveCells = (ks.cellOrder || [])
       .map((id) => ks.cells[id])
       .filter((c) => c && (c.status === "live" || c.status === "perturbed"));
     const holes = Object.values(ks.holes || {}).filter((h) => h.state !== "dropped");
-    const worlds = Object.values(ks.worlds || {}).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const sparks = (ks.membraneOrder || []).map((id) => ks.membrane && ks.membrane[id]).filter(Boolean);
-    const speciesLabel = new Map((app.species || []).map((s) => [s.id, s.label || s.id]));
 
-    svg.innerHTML = "";
-    const cx = 485;
-    const cy = 280;
+    const pos = new Map();
+    pos.set("CORE", { x: 0, y: 0 });
 
-    const defs = svgEl("defs", {}, [
-      svgEl("radialGradient", { id: "abyss-bg", cx: "48%", cy: "50%", r: "65%" }, [
-        svgEl("stop", { offset: "0%", "stop-color": "#1a113b" }),
-        svgEl("stop", { offset: "55%", "stop-color": "#090616" }),
-        svgEl("stop", { offset: "100%", "stop-color": "#04030a" }),
-      ]),
-      svgEl("radialGradient", { id: "core-glow", cx: "50%", cy: "50%", r: "50%" }, [
-        svgEl("stop", { offset: "0%", "stop-color": "#90f4e4", "stop-opacity": "0.75" }),
-        svgEl("stop", { offset: "48%", "stop-color": "#7c4dff", "stop-opacity": "0.24" }),
-        svgEl("stop", { offset: "100%", "stop-color": "#7c4dff", "stop-opacity": "0" }),
-      ]),
-      svgEl("radialGradient", { id: "hole-glow", cx: "50%", cy: "50%", r: "50%" }, [
-        svgEl("stop", { offset: "0%", "stop-color": "#ff4fa8", "stop-opacity": "0.6" }),
-        svgEl("stop", { offset: "100%", "stop-color": "#ff4fa8", "stop-opacity": "0" }),
-      ]),
-      svgEl("pattern", { id: "abyss-grid", width: "36", height: "36", patternUnits: "userSpaceOnUse" }, [
-        svgEl("path", { d: "M 36 0 L 0 0 0 36", fill: "none", stroke: "#815cdd", "stroke-opacity": "0.10", "stroke-width": "1" }),
-      ]),
-    ]);
-    svg.appendChild(defs);
+    const axioms = liveCells.filter((c) => c.kind === "axiom");
+    const deltas = liveCells.filter((c) => c.kind !== "axiom");
 
-    svg.appendChild(svgEl("rect", { x: -400, y: -300, width: 1800, height: 1160, fill: "url(#abyss-bg)" }));
-    svg.appendChild(svgEl("rect", { x: -400, y: -300, width: 1800, height: 1160, fill: "url(#abyss-grid)" }));
-
-    const rings = [
-      { r: 88, stroke: "#90f4e4", op: "0.26", width: "1.2", dash: "2 5" },
-      { r: 158, stroke: "#8f6aff", op: "0.30", width: "1.2", dash: "4 6" },
-      { r: 224, stroke: "#5bb4e2", op: "0.62", width: "2", dash: "10 5" },
-    ];
-    for (const rg of rings) {
-      svg.appendChild(
-        svgEl("circle", {
-          cx,
-          cy,
-          r: rg.r,
-          fill: "none",
-          stroke: rg.stroke,
-          "stroke-width": rg.width,
-          "stroke-dasharray": rg.dash,
-          opacity: rg.op,
-        })
-      );
-    }
-
-    svg.appendChild(
-      svgEl("text", {
-        x: cx,
-        y: cy - 232,
-        fill: "#7fd4ff",
-        "font-size": "11",
-        "font-weight": "700",
-        "letter-spacing": "3",
-        "text-anchor": "middle",
-        opacity: "0.82",
-      }, ["免疫膜"])
-    );
-
-    const posMap = new Map();
-    posMap.set("CORE", { x: cx, y: cy });
-
-    const innerCells = liveCells.filter((c) => c.kind === "axiom");
-    const outerCells = liveCells.filter((c) => c.kind !== "axiom");
-
-    innerCells.forEach((c, i) => {
-      const ang = (i / Math.max(1, innerCells.length)) * Math.PI * 2 + Math.PI * 0.25;
-      posMap.set(c.id, { x: cx + Math.cos(ang) * 88, y: cy + Math.sin(ang) * 88, ang });
+    axioms.forEach((c, i) => {
+      const custom = customPos.get(`cell:${c.id}`);
+      if (custom) {
+        pos.set(c.id, custom);
+        return;
+      }
+      const ang = (i / Math.max(1, axioms.length)) * Math.PI * 2 - Math.PI * 0.68;
+      pos.set(c.id, { x: Math.cos(ang) * 106, y: Math.sin(ang) * 106 });
     });
 
-    outerCells.forEach((c, i) => {
-      const ang = (i / Math.max(1, outerCells.length)) * Math.PI * 2 + Math.PI * 0.72;
-      posMap.set(c.id, { x: cx + Math.cos(ang) * 158, y: cy + Math.sin(ang) * 158, ang });
+    deltas.forEach((c, i) => {
+      const custom = customPos.get(`cell:${c.id}`);
+      if (custom) {
+        pos.set(c.id, custom);
+        return;
+      }
+      const ang = (i / Math.max(1, deltas.length)) * Math.PI * 2 + Math.PI * 0.65;
+      pos.set(c.id, { x: Math.cos(ang) * 172, y: Math.sin(ang) * 172 });
     });
 
     holes.forEach((h, i) => {
-      const ang = (i / Math.max(1, holes.length)) * Math.PI * 1.1 - Math.PI * 0.15;
-      const r = 188;
-      posMap.set(h.id, { x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r, ang });
+      const custom = customPos.get(`hole:${h.id}`);
+      if (custom) {
+        pos.set(h.id, custom);
+        return;
+      }
+      const ang = -Math.PI * 0.28 + i * 0.88;
+      pos.set(h.id, { x: Math.cos(ang) * 168, y: Math.sin(ang) * 168 });
     });
 
     sparks.forEach((sp, i) => {
+      const custom = customPos.get(`spark:${sp.id}`);
+      if (custom) {
+        pos.set(sp.id, { ...custom, side: custom.x < 0 ? -1 : 1 });
+        return;
+      }
       const side = i % 2 === 0 ? -1 : 1;
       const rank = Math.floor(i / 2);
       const totalOnSide = Math.ceil(sparks.length / 2);
-      const span = Math.min(0.95, 0.35 * Math.max(1, totalOnSide - 1));
+      const span = Math.min(1.0, 0.44 * Math.max(1, totalOnSide - 1));
       const base = side < 0 ? Math.PI : 0;
       const offset = totalOnSide <= 1 ? 0 : (-span / 2 + (rank / Math.max(1, totalOnSide - 1)) * span);
       const ang = base + offset;
-      const rx = 318;
-      const ry = 215;
-      posMap.set(sp.id, { x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry, ang, side });
+      pos.set(sp.id, { x: Math.cos(ang) * 356, y: Math.sin(ang) * 208, side });
     });
 
-    svg.appendChild(svgEl("circle", { cx, cy, r: 78, fill: "url(#core-glow)" }));
+    return { liveCells, holes, sparks, pos };
+  }
 
-    for (const c of innerCells) {
-      const p = posMap.get(c.id);
-      if (p) {
-        svg.appendChild(svgEl("line", { x1: cx, y1: cy, x2: p.x, y2: p.y, stroke: "#90f4e4", "stroke-width": "1.4", opacity: "0.45" }));
+  function drawPill(x, y, text, borderColor, textColor = "#ecf2ff", highlight = false) {
+    ctx.font = highlight ? '600 12px "Segoe UI", "Microsoft YaHei UI", sans-serif' : '500 11.5px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 18;
+    const ph = 24;
+    const px = x - pw / 2;
+    const py = y - ph / 2;
+
+    drawRoundedRect(ctx, px, py, pw, ph, 5);
+    ctx.fillStyle = highlight ? "rgba(18, 17, 40, 0.96)" : "rgba(9, 9, 22, 0.90)";
+    ctx.fill();
+    ctx.lineWidth = highlight ? 1.5 : 1;
+    ctx.strokeStyle = borderColor;
+    ctx.stroke();
+
+    ctx.fillStyle = textColor;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y + 0.5);
+
+    return { x: px, y: py, w: pw, h: ph };
+  }
+
+  function drawFrame(now) {
+    requestAnimationFrame(drawFrame);
+    if (!ctx || !latestApp || !latestApp.kernel) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+
+    zoom += (targetZoom - zoom) * 0.14;
+    panX += (targetPanX - panX) * 0.14;
+    panY += (targetPanY - panY) * 0.14;
+
+    const t = now * 0.001;
+    const ks = latestApp.kernel;
+    const { liveCells, holes, sparks, pos } = computeLayout(ks);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cw = rect.width;
+    const ch = rect.height;
+
+    // Deep obsidian nebula background
+    const bg = ctx.createRadialGradient(cw * 0.5, ch * 0.5, 16, cw * 0.5, ch * 0.5, Math.max(cw, ch) * 0.72);
+    bg.addColorStop(0, "#150f30");
+    bg.addColorStop(0.45, "#090816");
+    bg.addColorStop(1, "#040409");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, cw, ch);
+
+    ctx.save();
+    ctx.translate(cw * 0.5, ch * 0.5);
+    ctx.scale(zoom, zoom);
+    ctx.translate(panX, panY);
+
+    // Ambient depth stars
+    for (const s of stars) {
+      const alpha = 0.16 + 0.22 * Math.sin(t * 1.1 + s.phase);
+      ctx.fillStyle = `rgba(180, 210, 255, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle astrolabe polar crosshairs
+    ctx.strokeStyle = "rgba(145, 136, 212, 0.07)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * -460, Math.sin(a) * -460);
+      ctx.lineTo(Math.cos(a) * 460, Math.sin(a) * 460);
+      ctx.stroke();
+    }
+
+    // Concentric Strata Orbits (S1=106, S2=172, Immune Membrane=242)
+    const orbits = [
+      { r: 106, color: "rgba(110, 247, 230, 0.22)", dash: [3, 6], label: "S1 · 晶体" },
+      { r: 172, color: "rgba(168, 125, 255, 0.22)", dash: [5, 7], label: "S2 · 实测增量" },
+    ];
+    for (const o of orbits) {
+      ctx.save();
+      ctx.strokeStyle = o.color;
+      ctx.lineWidth = 1;
+      ctx.setLineDash(o.dash);
+      ctx.beginPath();
+      ctx.arc(0, 0, o.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.font = '500 9.5px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = "rgba(166, 174, 208, 0.42)";
+      ctx.textAlign = "center";
+      ctx.fillText(o.label, 0, -o.r - 6);
+    }
+
+    // Semipermeable Silicon Immune Membrane Force-Field (r = 242)
+    const memR = 242;
+    ctx.save();
+    const memGlow = ctx.createRadialGradient(0, 0, memR - 14, 0, 0, memR + 14);
+    memGlow.addColorStop(0, "rgba(110, 247, 230, 0)");
+    memGlow.addColorStop(0.5, "rgba(110, 247, 230, 0.07)");
+    memGlow.addColorStop(1, "rgba(110, 247, 230, 0)");
+    ctx.fillStyle = memGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, memR + 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(105, 198, 240, 0.56)";
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([12, 6]);
+    ctx.lineDashOffset = -t * 14;
+    ctx.beginPath();
+    ctx.arc(0, 0, memR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Precision degree ticks around Immune Membrane
+    ctx.strokeStyle = "rgba(110, 247, 230, 0.26)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const len = i % 4 === 0 ? 7 : 3;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (memR - len), Math.sin(a) * (memR - len));
+      ctx.lineTo(Math.cos(a) * memR, Math.sin(a) * memR);
+      ctx.stroke();
+    }
+
+    ctx.font = '600 10.5px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = "rgba(127, 212, 255, 0.82)";
+    ctx.textAlign = "center";
+    ctx.fillText("IMMUNE MEMBRANE · 硅基免疫膜", 0, -memR - 14);
+
+    // Core Halo
+    const coreGlow = ctx.createRadialGradient(0, 0, 4, 0, 0, 92);
+    coreGlow.addColorStop(0, "rgba(110, 247, 230, 0.42)");
+    coreGlow.addColorStop(0.45, "rgba(130, 82, 255, 0.16)");
+    coreGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = coreGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 92, 0, Math.PI * 2);
+    ctx.fill();
+
+    const showCells = filterLayer === "all" || filterLayer === "cells";
+    const showHoles = filterLayer === "all" || filterLayer === "holes";
+    const showMem = filterLayer === "all" || filterLayer === "membrane";
+
+    // Radial synaptic tethers from Core to Cells
+    if (showCells) {
+      for (const c of liveCells) {
+        const p = pos.get(c.id);
+        if (!p) continue;
+        const grad = ctx.createLinearGradient(0, 0, p.x, p.y);
+        grad.addColorStop(0, "rgba(110, 247, 230, 0.45)");
+        grad.addColorStop(1, c.kind === "axiom" ? "rgba(110, 247, 230, 0.25)" : "rgba(168, 125, 255, 0.25)");
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = c.kind === "axiom" ? 1.4 : 1;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+
+      // Explicit Causal / Falsification Lattice Edges
+      for (const e of Object.values(ks.edges || {})) {
+        const a = pos.get(e.from);
+        const b = pos.get(e.to);
+        if (!a || !b) continue;
+        ctx.strokeStyle = e.rel === "falsifies" ? "rgba(255, 84, 112, 0.72)" : "rgba(110, 247, 230, 0.55)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
       }
     }
-    for (const c of outerCells) {
-      const p = posMap.get(c.id);
-      if (p) {
-        svg.appendChild(svgEl("line", { x1: cx, y1: cy, x2: p.x, y2: p.y, stroke: "#9b7bff", "stroke-width": "1", opacity: "0.28" }));
+
+    // Immune Membrane Beams & Live Light-Packet Flow
+    if (showMem) {
+      for (const sp of sparks) {
+        const p = pos.get(sp.id);
+        if (!p) continue;
+        if (sp.status === "absorbed" && sp.distilledCellId && pos.has(sp.distilledCellId)) {
+          const target = pos.get(sp.distilledCellId);
+          ctx.save();
+          ctx.strokeStyle = "rgba(74, 242, 161, 0.52)";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([6, 4]);
+          ctx.lineDashOffset = -t * 28;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(target.x, target.y);
+          ctx.stroke();
+          ctx.restore();
+
+          // Travelling luminous distillation photon packet
+          const prog = (t * 0.48) % 1;
+          const fx = p.x + (target.x - p.x) * prog;
+          const fy = p.y + (target.y - p.y) * prog;
+          ctx.fillStyle = "#4af2a1";
+          ctx.beginPath();
+          ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (sp.status === "challenged") {
+          const ang = Math.atan2(p.y, p.x);
+          const mx = Math.cos(ang) * memR;
+          const my = Math.sin(ang) * memR;
+          ctx.strokeStyle = "rgba(255, 84, 112, 0.72)";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(mx, my);
+          ctx.stroke();
+
+          // Pulsing deflection impact ripple on the Membrane wall
+          const pulseR = 4 + ((t * 14) % 10);
+          ctx.strokeStyle = `rgba(255, 84, 112, ${(1 - (pulseR - 4) / 10).toFixed(2)})`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(mx, my, pulseR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = "#ff5470";
+          ctx.beginPath();
+          ctx.arc(mx, my, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
-    for (const e of Object.values(ks.edges || {})) {
-      const a = posMap.get(e.from);
-      const b = posMap.get(e.to);
-      if (!a || !b) continue;
-      svg.appendChild(
-        svgEl("line", {
-          x1: a.x,
-          y1: a.y,
-          x2: b.x,
-          y2: b.y,
-          stroke: e.rel === "falsifies" ? "#ff5b79" : "#90f4e4",
-          "stroke-width": "1.5",
-          opacity: "0.55",
-        })
-      );
-    }
+    hitNodes = [];
 
-    for (const sp of sparks) {
-      const p = posMap.get(sp.id);
-      if (!p) continue;
-      if (sp.status === "absorbed" && sp.distilledCellId && posMap.has(sp.distilledCellId)) {
-        const target = posMap.get(sp.distilledCellId);
-        svg.appendChild(
-          svgEl("line", {
-            x1: p.x,
-            y1: p.y,
-            x2: target.x,
-            y2: target.y,
-            stroke: "#48f09c",
-            "stroke-width": "1.6",
-            "stroke-dasharray": "5 3",
-            opacity: "0.7",
-          })
-        );
-      } else if (sp.status === "challenged") {
-        const ang = Math.atan2(p.y - cy, p.x - cx);
-        const mx = cx + Math.cos(ang) * 224;
-        const my = cy + Math.sin(ang) * 224;
-        svg.appendChild(
-          svgEl("line", {
-            x1: p.x,
-            y1: p.y,
-            x2: mx,
-            y2: my,
-            stroke: "#ff5b79",
-            "stroke-width": "1.8",
-            opacity: "0.75",
-          })
-        );
-        svg.appendChild(svgEl("circle", { cx: mx, cy: my, r: 4, fill: "#ff5b79" }));
+    // 1. Center Faceted Singularity Core (`HEAD`)
+    const coreR = 46 + Math.sin(t * 2.2) * 1.5;
+    const isCoreSel = selected && selected.kind === "world" && selected.id === ks.headWorldId;
+    const isCoreHov = hovered && hovered.kind === "world" && hovered.id === ks.headWorldId;
+    drawPolygon(ctx, 0, 0, coreR, 4, 0);
+    ctx.fillStyle = "#0b1726";
+    ctx.fill();
+    ctx.lineWidth = isCoreSel || isCoreHov ? 2.6 : 1.9;
+    ctx.strokeStyle = isCoreSel ? "#ffffff" : "#6ef7e6";
+    ctx.stroke();
+
+    drawPolygon(ctx, 0, 0, coreR * 0.72, 4, t * 0.22);
+    ctx.fillStyle = "rgba(110, 247, 230, 0.12)";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(110, 247, 230, 0.52)";
+    ctx.stroke();
+
+    ctx.font = '700 12px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+    ctx.fillStyle = "#f2fffd";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(compactText(ks.title || "现实", 6), 0, -6);
+    ctx.font = '600 9.5px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = "rgba(110, 247, 230, 0.88)";
+    ctx.fillText(`E${ks.epoch ?? 0} · HEAD`, 0, 9);
+
+    hitNodes.push({ kind: "world", id: ks.headWorldId, x: 0, y: 0, r: coreR + 6 });
+
+    // 2. Semantic Cells (S1 Axioms & S2 Perceptual/Decisions/Falsifications)
+    if (showCells) {
+      for (const c of liveCells) {
+        const p = pos.get(c.id);
+        if (!p) continue;
+        const isSel = selected && selected.kind === "cell" && selected.id === c.id;
+        const isHov = hovered && hovered.kind === "cell" && hovered.id === c.id;
+        const color = c.status === "perturbed"
+          ? "#ffba49"
+          : c.kind === "axiom"
+            ? "#6ef7e6"
+            : c.kind === "falsification"
+              ? "#ff5470"
+              : c.kind === "perceptual"
+                ? "#4af2a1"
+                : "#a87dff";
+
+        if (isHov || isSel) {
+          ctx.fillStyle = "rgba(110, 247, 230, 0.16)";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 22, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        drawPolygon(ctx, p.x, p.y, c.kind === "axiom" ? 13 : 11, c.kind === "axiom" ? 4 : 6, c.kind === "axiom" ? Math.PI / 4 : Math.PI / 6);
+        ctx.fillStyle = "#0c0b1e";
+        ctx.fill();
+        ctx.lineWidth = isSel || isHov ? 2.4 : 1.7;
+        ctx.strokeStyle = isSel ? "#ffffff" : color;
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+
+        const labelY = p.y >= 0 ? p.y + 27 : p.y - 27;
+        const txt = compactText(c.statement, isHov || isSel ? 22 : 13);
+        const box = drawPill(p.x, labelY, txt, isSel || isHov ? "#ffffff" : color, "#ecf2ff", isSel || isHov);
+        hitNodes.push({ kind: "cell", id: c.id, x: p.x, y: p.y, r: 18, box });
       }
     }
 
-    const coreLabel = compactTag(ks.title || "现实", 6);
-    const coreG = svgEl("g", { "data-node": "core", style: "cursor:pointer" }, [
-      svgEl("polygon", {
-        points: diamondPoints(cx, cy, 34),
-        fill: "#0f1e2e",
-        stroke: "#90f4e4",
-        "stroke-width": "2.4",
-      }),
-      svgEl("polygon", {
-        points: diamondPoints(cx, cy, 22),
-        fill: "rgba(144, 244, 228, 0.14)",
-        stroke: "#90f4e4",
-        "stroke-width": "1",
-        opacity: "0.8",
-      }),
-      svgEl("text", {
-        x: cx,
-        y: cy + 4,
-        fill: "#e9fffb",
-        "font-size": "11",
-        "font-weight": "700",
-        "text-anchor": "middle",
-      }, [coreLabel]),
-    ]);
-    coreG.addEventListener("click", () => {
-      selected = { kind: "world", id: ks.headWorldId };
-      render(store.get());
-    });
-    svg.appendChild(coreG);
+    // 3. Excitatory Holes & Orbiting Superposition Candidate Satellites
+    if (showHoles) {
+      for (const h of holes) {
+        const p = pos.get(h.id);
+        if (!p) continue;
+        const isClosed = h.state === "closed";
+        const isRace = h.candidates && h.candidates.length >= 2;
+        const isSel = selected && selected.kind === "hole" && selected.id === h.id;
+        const isHov = hovered && hovered.kind === "hole" && hovered.id === h.id;
+        const color = isClosed ? "#4af2a1" : "#ff3d9a";
 
-    function appendPillTag(parent, x, y, text, borderColor, textColor = "#eef2ff", align = "middle") {
-      const w = measureLabelWidth(text, 11);
-      const rx = align === "start" ? x : align === "end" ? x - w : x - w / 2;
-      parent.appendChild(
-        svgEl("rect", {
-          x: rx,
-          y: y - 10,
-          width: w,
-          height: 20,
-          fill: "rgba(10, 7, 24, 0.92)",
-          stroke: borderColor,
-          "stroke-width": "1.2",
-        })
-      );
-      parent.appendChild(
-        svgEl("text", {
-          x: rx + w / 2,
-          y: y + 4,
-          fill: textColor,
-          "font-size": "11",
-          "text-anchor": "middle",
-        }, [text])
-      );
-    }
+        if (!isClosed) {
+          const hg = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, 38);
+          hg.addColorStop(0, "rgba(255, 61, 154, 0.45)");
+          hg.addColorStop(1, "rgba(255, 61, 154, 0)");
+          ctx.fillStyle = hg;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 38, 0, Math.PI * 2);
+          ctx.fill();
 
-    for (const c of liveCells) {
-      const p = posMap.get(c.id);
-      if (!p) continue;
-      const isSel = selected && selected.kind === "cell" && selected.id === c.id;
-      const color = c.status === "perturbed"
-        ? "#fffb83"
-        : c.kind === "axiom"
-          ? "#90f4e4"
-          : c.kind === "falsification"
-            ? "#ff5b79"
-            : c.kind === "perceptual"
-              ? "#48f09c"
-              : "#b38eff";
+          ctx.save();
+          ctx.strokeStyle = "rgba(255, 61, 154, 0.72)";
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 4]);
+          ctx.lineDashOffset = t * 18;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 26, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
 
-      const shape = c.kind === "axiom"
-        ? svgEl("polygon", {
-            points: diamondPoints(p.x, p.y, 11),
-            fill: "#0d0920",
-            stroke: isSel ? "#ffffff" : color,
-            "stroke-width": isSel ? "2.6" : "2",
-          })
-        : svgEl("polygon", {
-            points: hexPoints(p.x, p.y, 10),
-            fill: "#0d0920",
-            stroke: isSel ? "#ffffff" : color,
-            "stroke-width": isSel ? "2.6" : "2",
+        ctx.fillStyle = "#160a24";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = isSel || isHov ? 2.6 : 2;
+        ctx.strokeStyle = isSel ? "#ffffff" : color;
+        ctx.stroke();
+
+        ctx.font = '700 11.5px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(isClosed ? "✓" : isRace ? String(h.candidates.length) : "●", p.x, p.y + 0.5);
+
+        if (isRace) {
+          h.candidates.forEach((cand, idx) => {
+            const sa = t * 0.75 + (idx / h.candidates.length) * Math.PI * 2;
+            const sx = p.x + Math.cos(sa) * 28;
+            const sy = p.y + Math.sin(sa) * 28;
+            ctx.fillStyle = cand.energy === 0 ? "#6ef7e6" : "#ffba49";
+            ctx.beginPath();
+            ctx.arc(sx, sy, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#080714";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
           });
+        }
 
-      const g = svgEl("g", { "data-node": c.id, style: "cursor:pointer" }, [
-        shape,
-        svgEl("circle", { cx: p.x, cy: p.y, r: 3.5, fill: color }),
-      ]);
-      const tag = compactTag(c.statement, 6);
-      const labelY = p.y >= cy ? p.y + 24 : p.y - 22;
-      appendPillTag(g, p.x, labelY, tag, isSel ? "#ffffff" : color);
-
-      g.addEventListener("click", () => {
-        selected = { kind: "cell", id: c.id };
-        render(store.get());
-      });
-      svg.appendChild(g);
+        const holeLabelY = p.y < 0 ? p.y - 42 : p.y + 42;
+        const box = drawPill(p.x, holeLabelY, compactText(h.title, isHov || isSel ? 22 : 12), isSel || isHov ? "#ffffff" : color, "#ffd9ee", isSel || isHov);
+        hitNodes.push({ kind: "hole", id: h.id, x: p.x, y: p.y, r: 22, box });
+      }
     }
 
-    for (const h of holes) {
-      const p = posMap.get(h.id);
-      if (!p) continue;
-      const isClosed = h.state === "closed";
-      const isRace = h.candidates && h.candidates.length >= 2;
-      const isSel = selected && selected.kind === "hole" && selected.id === h.id;
-      const stroke = isClosed ? "#48f09c" : "#ff4fa8";
-
-      const kids = [];
-      if (!isClosed) {
-        kids.push(svgEl("circle", { cx: p.x, cy: p.y, r: 34, fill: "url(#hole-glow)" }));
-        kids.push(
-          svgEl("circle", {
-            cx: p.x,
-            cy: p.y,
-            r: 22,
-            fill: "none",
-            stroke,
-            "stroke-width": "1.2",
-            "stroke-dasharray": "3 3",
-            opacity: "0.85",
-          })
+    // 4. Outer Membrane Sparks
+    if (showMem) {
+      for (const sp of sparks) {
+        const p = pos.get(sp.id);
+        if (!p) continue;
+        const isSel = selected && selected.kind === "spark" && selected.id === sp.id;
+        const isHov = hovered && hovered.kind === "spark" && hovered.id === sp.id;
+        const color = sp.status === "absorbed"
+          ? "#4af2a1"
+          : sp.status === "challenged"
+            ? "#ff5470"
+            : sp.status === "shed"
+              ? "#6b7296"
+              : "#7fd4ff";
+        const tagPrefix = sp.status === "absorbed" ? "✦ " : sp.status === "challenged" ? "✕ " : sp.status === "shed" ? "· " : "○ ";
+        ctx.save();
+        ctx.globalAlpha = sp.status === "shed" && !isHov && !isSel ? 0.5 : 1;
+        const box = drawPill(
+          p.x,
+          p.y,
+          tagPrefix + compactText(sp.text, isHov || isSel ? 24 : 14),
+          isSel || isHov ? "#ffffff" : color,
+          sp.status === "shed" ? "#9ba2c4" : "#eaf6ff",
+          isSel || isHov
         );
+        ctx.restore();
+        hitNodes.push({ kind: "spark", id: sp.id, x: p.x, y: p.y, r: 20, box });
       }
-      kids.push(
-        svgEl("circle", {
-          cx: p.x,
-          cy: p.y,
-          r: 14,
-          fill: "#160926",
-          stroke: isSel ? "#ffffff" : stroke,
-          "stroke-width": isSel ? "2.8" : "2.2",
-        })
-      );
-      kids.push(
-        svgEl("text", {
-          x: p.x,
-          y: p.y + 4,
-          fill: "#ffffff",
-          "font-size": "11",
-          "font-weight": "700",
-          "text-anchor": "middle",
-        }, [isClosed ? "✓" : isRace ? String(h.candidates.length) : "●"])
-      );
-
-      if (isRace) {
-        h.candidates.forEach((cand, idx) => {
-          const sa = -Math.PI * 0.4 + idx * 1.1;
-          const sx = p.x + Math.cos(sa) * 26;
-          const sy = p.y + Math.sin(sa) * 26;
-          kids.push(
-            svgEl("circle", {
-              cx: sx,
-              cy: sy,
-              r: 6,
-              fill: cand.energy === 0 ? "#90f4e4" : "#fffb83",
-              stroke: "#090616",
-              "stroke-width": "1.5",
-            })
-          );
-        });
-      }
-
-      const g = svgEl("g", { "data-node": h.id, style: "cursor:pointer" }, kids);
-      appendPillTag(g, p.x, p.y + 34, compactTag(h.title, 6), isSel ? "#ffffff" : stroke, "#ffd9ee");
-      g.addEventListener("click", () => {
-        selected = { kind: "hole", id: h.id };
-        render(store.get());
-      });
-      svg.appendChild(g);
     }
 
-    for (const sp of sparks) {
-      const p = posMap.get(sp.id);
-      if (!p) continue;
-      const isSel = selected && selected.kind === "spark" && selected.id === sp.id;
-      const color = sp.status === "absorbed"
-        ? "#48f09c"
-        : sp.status === "challenged"
-          ? "#ff5b79"
-          : sp.status === "shed"
-            ? "#6e6888"
-            : "#7fd4ff";
-      const opacity = sp.status === "shed" ? "0.48" : "0.95";
-      const tag = compactTag(sp.text, 7);
-      const w = measureLabelWidth(tag, 11) + 14;
-      const gx = p.side < 0 ? Math.max(16, p.x - w / 2) : Math.min(984 - w, p.x - w / 2);
+    ctx.restore();
+  }
 
-      const g = svgEl("g", { "data-node": sp.id, style: "cursor:pointer", opacity }, [
-        svgEl("rect", {
-          x: gx,
-          y: p.y - 13,
-          width: w,
-          height: 26,
-          fill: "rgba(9, 14, 28, 0.90)",
-          stroke: isSel ? "#ffffff" : color,
-          "stroke-width": isSel ? "2.4" : "1.6",
-          "stroke-dasharray": sp.status === "raw" ? "5 3" : "",
+  requestAnimationFrame(drawFrame);
+
+  function renderCardAndHud(app) {
+    if (!app || !app.kernel) return;
+    const ks = app.kernel;
+    const speciesLabel = new Map((app.species || []).map((s) => [s.id, s.label || s.id]));
+
+    // Top Floating HUD (Filter + Real Kernel Actions)
+    hudTop.innerHTML = "";
+    hudTop.appendChild(
+      el("div", { class: "om-space-hud-group" }, [
+        el("div", { class: "om-seg" }, [
+          el("button", { type: "button", "aria-checked": filterLayer === "all" ? "true" : "false", text: "全部", onClick: () => { filterLayer = "all"; renderCardAndHud(latestApp); } }),
+          el("button", { type: "button", "aria-checked": filterLayer === "cells" ? "true" : "false", text: "晶体", onClick: () => { filterLayer = "cells"; renderCardAndHud(latestApp); } }),
+          el("button", { type: "button", "aria-checked": filterLayer === "holes" ? "true" : "false", text: "空洞", onClick: () => { filterLayer = "holes"; renderCardAndHud(latestApp); } }),
+          el("button", { type: "button", "aria-checked": filterLayer === "membrane" ? "true" : "false", text: "免疫膜", onClick: () => { filterLayer = "membrane"; renderCardAndHud(latestApp); } }),
+        ]),
+      ])
+    );
+
+    hudTop.appendChild(
+      el("div", { class: "om-space-hud-group" }, [
+        el("button", {
+          class: "om-btn sm",
+          type: "button",
+          title: "0-LLM 确定性 LSM 压缩 S2 增量至新纪元 S1",
+          text: `◈ 压缩纪元 (E${ks.epoch ?? 0})`,
+          onClick: () => actions.compactEpoch(),
         }),
-        svgEl("circle", { cx: gx + 10, cy: p.y, r: 3.5, fill: color }),
-        svgEl("text", {
-          x: gx + 19,
-          y: p.y + 4,
-          fill: sp.status === "shed" ? "#9891b3" : "#dff5ff",
-          "font-size": "11",
-          "text-anchor": "start",
-        }, [tag]),
-      ]);
-      g.addEventListener("click", () => {
-        selected = { kind: "spark", id: sp.id };
-        render(store.get());
-      });
-      svg.appendChild(g);
-    }
+      ])
+    );
 
-    applyViewBox();
-
-    // Node Inspector Card
+    // Inspector Card
     cardSlot.innerHTML = "";
     if (selected) {
       let title = "";
+      let glyph = "◇";
       let bodyKids = [];
+
       if (selected.kind === "cell" && ks.cells[selected.id]) {
         const c = ks.cells[selected.id];
-        title = c.kind === "axiom" ? "晶体" : c.kind === "falsification" ? "反证" : "实测";
+        glyph = "❖";
+        title = `${c.kind === "axiom" ? "晶体" : c.kind === "falsification" ? "反证" : "实测"} · S${c.stratum ?? 1}`;
         bodyKids = [el("p", { class: "om-selectable", text: c.statement })];
+        const row = [];
         if (c.anchor && c.anchor.path) {
-          bodyKids.push(
-            el("button", {
-              class: "ngo-btn primary",
-              type: "button",
-              text: "去现场",
-              onClick: () => actions.jumpToFile(c.anchor.path),
-            })
+          row.push(
+            el("button", { class: "om-btn accent sm", type: "button", text: `去现场 · ${c.anchor.path}`, onClick: () => actions.jumpToFile(c.anchor.path) })
           );
         }
+        row.push(
+          el("button", {
+            class: "om-btn danger sm",
+            type: "button",
+            text: "撤掉",
+            onClick: () => {
+              selected = null;
+              actions.retireCell(c.id);
+            },
+          })
+        );
+        bodyKids.push(el("div", { class: "om-card-row" }, row));
       } else if (selected.kind === "spark" && ks.membrane && ks.membrane[selected.id]) {
         const sp = ks.membrane[selected.id];
         const sMap = { raw: "隔离中", absorbed: "已提纯", challenged: "已反证", shed: "已滤除" };
+        glyph = "◎";
         title = `免疫膜 · ${sMap[sp.status] || sp.status}`;
         bodyKids = [el("p", { class: "om-selectable", text: sp.text })];
         if (sp.note) bodyKids.push(el("p", { class: "om-muted-note", text: sp.note }));
         if (sp.counterWorldId && ks.worlds && ks.worlds[sp.counterWorldId]) {
           bodyKids.push(
-            el("button", {
-              class: "ngo-btn primary",
-              type: "button",
-              text: "看反证现场",
-              onClick: () => actions.previewWorldAndStage(sp.counterWorldId, "preview"),
-            })
+            el("div", { class: "om-card-row" }, [
+              el("button", {
+                class: "om-btn accent sm",
+                type: "button",
+                text: "◈ 看反证现场",
+                onClick: () => actions.previewWorldAndStage(sp.counterWorldId, "preview"),
+              }),
+            ])
           );
         }
       } else if (selected.kind === "hole" && ks.holes[selected.id]) {
         const h = ks.holes[selected.id];
-        title = compactTag(h.title, 14);
+        glyph = "✦";
+        title = compactText(h.title, 16);
         bodyKids = [el("p", { class: "om-selectable", text: h.intent })];
         if (h.candidates && h.candidates.length > 0) {
           const letters = ["A", "B", "C", "D"];
@@ -577,50 +777,26 @@ export function mountSpace(container, store, actions) {
             const spName = speciesLabel.get(cand.speciesId) || "";
             bodyKids.push(
               el("div", { class: "om-card-row" }, [
-                el("span", { text: `方案 ${letters[idx] || idx + 1}${spName ? ` · ${spName}` : ""}` }),
-                el("button", {
-                  class: "ngo-btn",
-                  type: "button",
-                  text: "看现场",
-                  onClick: () => actions.previewWorldAndStage(cand.worldId, "preview"),
-                }),
-                el("button", {
-                  class: "ngo-btn primary",
-                  type: "button",
-                  text: "留这个",
-                  onClick: () => actions.collapseWorld(h.id, cand.worldId),
-                }),
+                el("span", { style: { fontWeight: "600" }, text: `方案 ${letters[idx] || idx + 1}${spName ? ` · ${spName}` : ""}` }),
+                el("button", { class: "om-btn xs", type: "button", text: "看现场", onClick: () => actions.previewWorldAndStage(cand.worldId, "preview") }),
+                el("button", { class: "om-btn accent xs", type: "button", text: "留这个", onClick: () => actions.collapseWorld(h.id, cand.worldId) }),
               ])
             );
           });
         }
       } else if (selected.kind === "world" && ks.worlds[selected.id]) {
         const w = ks.worlds[selected.id];
+        glyph = "⎇";
         title = w.label || "现实快照";
         bodyKids = [
           w.changedPaths && w.changedPaths.length
-            ? el("p", { class: "om-muted-note", text: `改动：${w.changedPaths.slice(0, 4).join("、")}` })
-            : null,
+            ? el("p", { class: "om-muted-note", text: `改动：${w.changedPaths.slice(0, 5).join("、")}` })
+            : el("p", { class: "om-muted-note", text: w.id === ks.headWorldId ? "当前生效 HEAD 现实" : "历史现实快照" }),
           el("div", { class: "om-card-row" }, [
-            el("button", {
-              class: "ngo-btn",
-              type: "button",
-              text: "看现场",
-              onClick: () => actions.previewWorldAndStage(w.id, "preview"),
-            }),
-            el("button", {
-              class: "ngo-btn",
-              type: "button",
-              text: "看改动",
-              onClick: () => actions.previewWorldAndStage(w.id, "diff"),
-            }),
+            el("button", { class: "om-btn sm", type: "button", text: "◈ 看现场", onClick: () => actions.previewWorldAndStage(w.id, "preview") }),
+            el("button", { class: "om-btn sm", type: "button", text: "Δ 看改动", onClick: () => actions.previewWorldAndStage(w.id, "diff") }),
             w.id !== ks.headWorldId
-              ? el("button", {
-                  class: "ngo-btn primary",
-                  type: "button",
-                  text: "回退到此版",
-                  onClick: () => actions.branchWorld(w.id),
-                })
+              ? el("button", { class: "om-btn accent sm", type: "button", text: "回退到此版", onClick: () => actions.branchWorld(w.id) })
               : null,
           ]),
         ];
@@ -628,49 +804,63 @@ export function mountSpace(container, store, actions) {
 
       if (title) {
         cardSlot.appendChild(
-          el("div", { class: "om-node-card ngo-window" }, [
-            el("div", { class: "ngo-titlebar" }, [
-              el("span", { class: "ngo-title", text: title }),
-              el("div", { class: "ngo-winbtns" }, [
-                el("button", {
-                  class: "ngo-winbtn close",
-                  type: "button",
-                  onClick: () => { selected = null; render(store.get()); },
-                }),
-              ]),
+          el("div", { class: "om-node-card om-glass-panel" }, [
+            el("div", { class: "om-panel-head" }, [
+              el("span", { class: "om-panel-glyph", text: glyph }),
+              el("span", { class: "om-panel-title", text: title }),
+              el("button", {
+                class: "om-panel-close",
+                type: "button",
+                text: "×",
+                onClick: () => {
+                  selected = null;
+                  renderCardAndHud(latestApp);
+                },
+              }),
             ]),
-            el("div", { class: "ngo-window-body" }, bodyKids),
+            el("div", { class: "om-node-card-body" }, bodyKids),
           ])
         );
       }
     }
 
-    // Bottom World Time-Travel Strip (zero raw git hashes!)
+    // Bottom Phylogenetic World River
+    const worlds = Object.values(ks.worlds || {}).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     scrubber.innerHTML = "";
     worlds.forEach((w, i) => {
+      if (i > 0) {
+        scrubber.appendChild(el("span", { class: "om-river-arrow", text: w.parents && w.parents.length > 1 ? "⑂" : "→" }));
+      }
       const isHead = w.id === ks.headWorldId;
-      const isSel = (app.previewWorldId || ks.headWorldId) === w.id;
+      const isSel = selected && selected.kind === "world" && selected.id === w.id;
       const fallbackName = i === 0 ? "初始" : w.speciesId ? (speciesLabel.get(w.speciesId) || `分支 ${i}`) : `现实 ${i}`;
       const label = w.label || fallbackName;
       scrubber.appendChild(
         el("button", {
           class: `om-world-chip${isHead ? " head" : ""}${isSel ? " selected" : ""}`,
           type: "button",
-          text: label,
           onClick: () => {
             selected = { kind: "world", id: w.id };
-            render(store.get());
+            renderCardAndHud(latestApp);
           },
-        })
+        }, [
+          el("span", { text: isHead ? `◈ ${label}` : label }),
+          w.changedPaths && w.changedPaths.length ? el("small", { text: `${w.changedPaths.length}f` }) : null,
+        ])
       );
     });
+  }
+
+  function render(app) {
+    latestApp = app;
+    renderCardAndHud(app);
   }
 
   return {
     render,
     focus(kind, id) {
       selected = { kind, id };
-      render(store.get());
+      renderCardAndHud(latestApp);
     },
   };
 }
