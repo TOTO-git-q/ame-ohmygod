@@ -55,3 +55,7 @@ npm run import-v2 -- --from <path\to\harness.db>
 ```
 
 > Legacy v2 is permanently archived on git tag `archive/v2-final`.
+
+## License / 许可证
+
+Original project-owned source code and associated documentation: [MIT License](LICENSE). Third-party material is excluded; see [license scope](LICENSE-SCOPE.md) and the existing attribution notices.
